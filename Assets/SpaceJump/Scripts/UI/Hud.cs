@@ -53,6 +53,9 @@ namespace SpaceJump.UI
         // Countdown and pop-up words
         TextMeshProUGUI _bigText;
         float _bigTextTimer;
+        static readonly Vector2 BigTextPlace = new Vector2(0f, 360f);      // top middle, where the prompt also goes
+        static readonly Vector2 BigTextAside = new Vector2(-600f, 250f);   // under the energy bar, clear of the prompt and the mecha
+        const float BigTextAsideSize = 84f;
 
         // In-game
         Image _energyFill;
@@ -142,7 +145,7 @@ namespace SpaceJump.UI
             _bigText = UiKit.Label("BigText", transform, "", 300f, Palette.Copper);
             UiKit.Place(_bigText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(1600f, 400f));
             _bigText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            _bigText.rectTransform.anchoredPosition = new Vector2(0f, 360f);
+            _bigText.rectTransform.anchoredPosition = BigTextPlace;
             _bigText.outlineWidth = 0.22f;
             _bigText.outlineColor = Palette.Paper;
             _bigText.gameObject.SetActive(false);
@@ -172,7 +175,7 @@ namespace SpaceJump.UI
             TextMeshProUGUI title = UiKit.Label("Title", _home.transform, "太空跳跳隊", 118f, Palette.Copper);
             UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -48f), new Vector2(960f, 136f));
             title.characterSpacing = 10f;
-            TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，開火箭機甲去月球", 36f, Palette.StoneDark);
+            TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，開火箭機甲去太空", 36f, Palette.StoneDark);
             UiKit.Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -180f), new Vector2(960f, 50f));
 
             string[] labels = { "換裝", "圖鑑", "設定" };
@@ -337,14 +340,14 @@ namespace SpaceJump.UI
             _comboText.rectTransform.pivot = new Vector2(0f, 0.5f);
             _comboText.rectTransform.anchoredPosition = new Vector2(56f, -180f);
 
-            // The journey from the Earth to the Moon, along the bottom.
+            // The journey from the Earth to where this level goes, along the bottom.
             RectTransform journey = UiKit.Rect("Journey", _play.transform);
             UiKit.Place(journey, new Vector2(0.5f, 0f), new Vector2(0f, 66f), new Vector2(700f, 70f));
             Image line = UiKit.Box("Line", journey, Palette.WithAlpha(Palette.StoneDark, 0.45f));
             UiKit.Place(line.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(JourneyHalf * 2f, 5f));
             line.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             line.rectTransform.anchoredPosition = Vector2.zero;
-            foreach ((string picture, float x) in new[] { ("PlanetEarth", -JourneyHalf - 44f), ("PlanetMoon", JourneyHalf + 44f) })
+            foreach ((string picture, float x) in new[] { ("PlanetEarth", -JourneyHalf - 44f), (_flow.Level.Info.Picture, JourneyHalf + 44f) })
             {
                 RectTransform end = UiKit.Rect(picture, journey);
                 end.anchorMin = end.anchorMax = end.pivot = new Vector2(0.5f, 0.5f);
@@ -463,7 +466,7 @@ namespace SpaceJump.UI
             _runner.EventStarted += OnEventStarted;
             _runner.EventResolved += OnEventResolved;
             _runner.JumpCounted += _ => _jumpPunch = 1f;
-            _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f);
+            _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f, true);
             _shownCombo = 0;
         }
 
@@ -487,7 +490,7 @@ namespace SpaceJump.UI
             if (state == FlowState.Paused) RefreshVolume();
             if (state == FlowState.Result) ShowResult();
             if (state != FlowState.Countdown && state != FlowState.Playing && state != FlowState.Tutorial && state != FlowState.Landing) _bigText.gameObject.SetActive(false);
-            if (state == FlowState.Landing) Pop("前往月球！", Palette.Copper, 110f, 1.8f);
+            if (state == FlowState.Landing) Pop(_flow.Level.Info.DepartText, Palette.Copper, 110f, 1.8f);
         }
 
         void OnCountdownTick(int number)
@@ -530,7 +533,9 @@ namespace SpaceJump.UI
                 string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪變成星星了！"
                     : e.Type == LevelEventType.Alien ? "救到朋友了！"
                     : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
-                Pop(word + "　<size=70%>+" + e.PointsGained + "</size>", Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 84f : 100f, 0.9f);
+                // A meteor shower's points were given rock by rock: it has nothing more to add.
+                string points = e.PointsGained > 0 ? "　<size=70%>+" + e.PointsGained + "</size>" : "";
+                Pop(word + points, Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 84f : 100f, 0.9f);
             }
             else
             {
@@ -539,7 +544,8 @@ namespace SpaceJump.UI
             }
         }
 
-        void Pop(string text, Color color, float size, float seconds)
+        // stepAside: a word that can come in the middle of an event gives way to the event's prompt.
+        void Pop(string text, Color color, float size, float seconds, bool stepAside = false)
         {
             _bigText.text = text;
             _bigText.color = color;
@@ -547,6 +553,10 @@ namespace SpaceJump.UI
             _bigText.gameObject.SetActive(true);
             _bigTextTimer = seconds;
             _bigText.rectTransform.localScale = Vector3.one * 1.35f;
+            // To one side and smaller while a prompt is up, so that what to do can still be read.
+            bool aside = stepAside && _promptRoot != null && _promptRoot.gameObject.activeSelf;
+            _bigText.rectTransform.anchoredPosition = aside ? BigTextAside : BigTextPlace;
+            if (aside) _bigText.fontSize = Mathf.Min(size, BigTextAsideSize);
         }
 
         void RefreshHome()
@@ -554,9 +564,10 @@ namespace SpaceJump.UI
             _inputLabel.text = _boot.UsingCamera ? "輸入：攝影機" : _boot.CameraAvailable ? "輸入：鍵盤" : "輸入：鍵盤（沒有攝影機）";
             _timeText.gameObject.SetActive(!_boot.UsingCamera);
             SaveData save = _flow.Save;
-            LevelProgress p = save.Level(_flow.Level.levelId);
-            _homeBest.text = p.completed
-                ? "月球最佳 " + new string('★', p.best_stars) + new string('☆', 3 - p.best_stars) + "\n累積星星 " + save.collection.total_stars_earned
+            int visited = 0;
+            foreach (LevelInfo level in LevelDefinition.Catalogue) if (save.IsCompleted(level.Id)) visited++;
+            _homeBest.text = visited > 0
+                ? "去過 " + visited + " / " + LevelDefinition.Catalogue.Length + " 個地方\n累積星星 " + save.collection.total_stars_earned
                 : "";
         }
 
@@ -581,10 +592,13 @@ namespace SpaceJump.UI
         void ShowResult()
         {
             int stars = _flow.LastStars;
-            _resultTitle.text = stars >= 3 ? "太厲害了！" : stars == 2 ? "任務完成！" : "到達月球！";
+            _resultTitle.text = stars >= 3 ? "太厲害了！" : stars == 2 ? "任務完成！" : _flow.Level.Info.ArriveText;
             _resultStats.text = "跳了 " + _score.JumpCount + " 下　　" + _score.Score + " 分\n"
                 + "完成 " + _score.EventsSucceeded + " / " + _score.EventsTotal + " 個任務　　最高連續 " + _score.BestCombo;
-            _resultBadge.text = _flow.LastRunNewBadge ? "得到月球徽章！" : "";
+            string news = _flow.LastRunNewBadge ? "得到" + _flow.Level.Info.Title + "徽章！" : "";
+            string more = _flow.LastRunFinishedAll ? "太空任務全部完成！"
+                : _flow.LastRunOpened != null ? LevelDefinition.InfoOf(_flow.LastRunOpened).Title + "可以去了！" : "";
+            _resultBadge.text = news.Length > 0 && more.Length > 0 ? news + "　" + more : news + more;
             for (int i = _resultAlien.childCount - 1; i >= 0; i--) Destroy(_resultAlien.GetChild(i).gameObject);
             if (_flow.LastAlienDrop != null && Rewards.TryGetAlien(_flow.LastAlienDrop, out Rewards.Alien alien))
             {
@@ -621,7 +635,7 @@ namespace SpaceJump.UI
                 if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
                 {
                     if (_menus.Current == Menus.Screen.None) _menus.Show(Menus.Screen.Planets);
-                    else if (_menus.Current == Menus.Screen.Planets || _menus.Current == Menus.Screen.Placement) _menus.ChooseMoon();
+                    else if (_menus.Current == Menus.Screen.Planets || _menus.Current == Menus.Screen.Placement) _menus.ChooseDefault();
                 }
                 float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.6f);
                 _homePrompt.alpha = pulse;
@@ -633,7 +647,7 @@ namespace SpaceJump.UI
             if (state == FlowState.Landing && !_arrivalShown && _flow.LandingTime >= GameFlow.LandingTouchdown + 0.8f)
             {
                 _arrivalShown = true;
-                Pop("抵達月球！", Palette.Copper, 150f, 2.6f);
+                Pop(_flow.Level.Info.ArriveText, Palette.Copper, 150f, 2.6f);
             }
 
             if (_bigText.gameObject.activeSelf)
@@ -703,7 +717,7 @@ namespace SpaceJump.UI
             _energyFill.rectTransform.anchorMax = max;
             _energyFill.color = _score.IsBoosting ? Color.Lerp(Palette.Copper, Palette.Glow, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 14f)) : Palette.Copper;
             _energyLabel.text = _score.IsBoosting ? "火箭全速！分數 ×2" : "火箭能量　跳越多飛越快";
-            // The journey: the marker travels from the Earth to the Moon as the level goes on.
+            // The journey: the marker travels from the Earth to the destination as the level goes on.
             float journey = Mathf.Clamp01((float)(_flow.LevelTime / Mathf.Max(1f, _flow.Level.duration)));
             _journeyMarker.anchoredPosition = new Vector2(Mathf.Lerp(-JourneyHalf, JourneyHalf, journey), 0f);
             _energyBar.localScale = Vector3.one * (_score.IsBoosting ? 1f + 0.03f * Mathf.Sin(Time.unscaledTime * 14f) : 1f);

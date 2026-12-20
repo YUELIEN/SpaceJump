@@ -47,6 +47,7 @@ namespace SpaceJump.View
         const float GridSize = 3f;          // one square of the paper's grid
         const float MoonAppears = 55f;      // seconds before the end of the level's clock
         const float MoonApproach = 30f;     // and this long coming closer
+        const float BackdropSize = 0.15f;   // of the world's radius: a planet left hanging in the sky
 
         sealed class Drifter
         {
@@ -70,6 +71,8 @@ namespace SpaceJump.View
 
         float _thrust, _kick, _travel;
         bool _launched, _departed, _landed, _cheered;
+        Color _dust;            // what the landing kicks up
+        Transform _backdrop;    // a planet that stays in the sky over the landing (Saturn); usually none
 
         public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha, AstronautView astronaut)
         {
@@ -159,9 +162,21 @@ namespace SpaceJump.View
         void BuildPlanets()
         {
             // Planets the mecha passes on the way. They start where the home screen can see them.
-            AddPlanet("PlanetSaturn", 1.2f, new Vector3(24f, 0f, -14f), -9.4f, 4.7f, 5f);
-            AddPlanet("PlanetSmall", 0.95f, new Vector3(-20f, 40f, 10f), 8.3f, 2.2f, 7f);
-            AddPlanet("PlanetSmall", 0.5f, new Vector3(30f, 200f, -25f), -3.2f, 24f, -9f);
+            Transform ringed = AddPlanet("PlanetSaturn", 1.2f, new Vector3(24f, 0f, -14f), -9.4f, 4.7f, 5f);
+            Transform rock = AddPlanet("PlanetSmall", 0.95f, new Vector3(-20f, 40f, 10f), 8.3f, 2.2f, 7f);
+            Transform pebble = AddPlanet("PlanetSmall", 0.5f, new Vector3(30f, 200f, -25f), -3.2f, 24f, -9f);
+            // The planet this level flies to is not also one of those passed on the way.
+            switch (_flow.Level.levelId)
+            {
+                case "mars":
+                    Scenery.Recolour(rock, ("MeteorRock", Palette.Lilac), ("CopperDark", Palette.LilacDark));
+                    Scenery.Recolour(pebble, ("MeteorRock", Palette.Lemon), ("CopperDark", Palette.LemonDark));
+                    break;
+                case "saturn":
+                    Scenery.Recolour(ringed, ("Suit", Palette.Mint), ("Stone", Palette.MintDark), ("MoonDark", Palette.MintDark),
+                        ("Copper", Palette.Rose), ("CopperDark", Palette.RoseDark));
+                    break;
+            }
 
             // And more, in brighter colours, spaced out so that one is always going by.
             Scenery.Recolour(AddPlanet("PlanetSaturn", 0.8f, new Vector3(-18f, 30f, 20f), 8.6f, 15f, 6f),
@@ -174,12 +189,48 @@ namespace SpaceJump.View
                 ("Suit", Palette.Lemon), ("Stone", Palette.LemonDark), ("MoonDark", Palette.LemonDark), ("Copper", Palette.Rose), ("CopperDark", Palette.RoseDark));
 
             _earth = Build.Model("PlanetEarth", transform, _parked, WorldRadius, new Vector3(-28f, 140f, 12f));
-            _moon = Build.Model("PlanetMoon", transform, _parked, WorldRadius, new Vector3(15f, 60f, -20f));
+            _moon = BuildDestination();
             foreach (Transform world in new[] { _earth, _moon })
                 foreach (Renderer r in world.GetComponentsInChildren<Renderer>())
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _moon.gameObject.SetActive(false);
         }
+
+        // The world this level lands on (the field keeps the name of the first of them, the Moon).
+        // Each is turned so that the ground under the mecha's feet is level and whole.
+        Transform BuildDestination()
+        {
+            switch (_flow.Level.levelId)
+            {
+                case "mars":
+                    _dust = Palette.Rust;
+                    return Build.Model("PlanetSmall", transform, _parked, WorldRadius, MarsTurn);
+                case "saturn":
+                {
+                    // Nobody can stand on Saturn. It is the planet that grows ahead; the landing is
+                    // on a moon beside it, and the planet with its rings stays in the sky.
+                    Color sand = Color.Lerp(Palette.MoonRock, Palette.Lemon, 0.5f);
+                    _dust = sand;
+                    _backdrop = Build.Model("PlanetSaturn", transform, _parked, WorldRadius, new Vector3(24f, 0f, -14f));
+                    foreach (Renderer r in _backdrop.GetComponentsInChildren<Renderer>())
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _backdrop.gameObject.SetActive(false);
+                    Transform moon = Build.Model("PlanetMoon", transform, _parked, WorldRadius, new Vector3(15f, 60f, -20f));
+                    Scenery.Recolour(moon, ("MoonRock", sand), ("MoonDark", Color.Lerp(Palette.MoonDark, Palette.LemonDark, 0.5f)));
+                    return moon;
+                }
+                case "blackhole":
+                    // Out of the far side of the black hole, and home: the same ground it left from.
+                    _dust = Palette.EarthLand;
+                    return Build.Model("PlanetEarth", transform, _parked, WorldRadius, new Vector3(-28f, 140f, 12f));
+                default:
+                    _dust = Palette.MoonRock;
+                    return Build.Model("PlanetMoon", transform, _parked, WorldRadius, new Vector3(15f, 60f, -20f));
+            }
+        }
+
+        // Mars is turned so that its ice cap sits on the horizon and the ground underfoot is red.
+        static readonly Vector3 MarsTurn = new Vector3(0f, 24f, -50f);
 
         Transform AddPlanet(string model, float scale, Vector3 euler, float x, float y, float spin)
         {
@@ -240,14 +291,14 @@ namespace SpaceJump.View
             {
                 _landed = true;
                 _mecha.Land();
-                Build.Burst(_mecha.Feet, Palette.MoonRock, 90, 5f, 0.3f);
+                Build.Burst(_mecha.Feet, _dust, 90, 5f, 0.3f);
                 Build.Burst(_mecha.Feet, Palette.Glow, 40, 7f, 0.2f);
                 if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.5f);
                 _flow.Audio.Play(SpaceJump.Audio.Sfx.Punch, 0.7f);
             }
             if (landing && !_cheered && film >= GameFlow.LandingTouchdown + 0.8f)
             {
-                // Standing on the Moon: arms up, and colours in the air.
+                // Standing on new ground: arms up, and colours in the air.
                 _cheered = true;
                 _mecha.Cheer(3f);
                 _astronaut.Cheer();
@@ -285,8 +336,8 @@ namespace SpaceJump.View
             _paper.localPosition = _paperBase - new Vector3(along, 0f, along);
         }
 
-        // The Earth falls away at the start. The Moon grows from a dot as the level goes on, and in
-        // the landing comes up under the mecha.
+        // The Earth falls away at the start. The destination (the Moon, on the first trip) grows from
+        // a dot as the level goes on, and in the landing comes up under the mecha.
         void UpdateWorlds(bool away, bool landing, bool arrived, float t, float total, float film)
         {
             float fall = 0.5f * 0.3f * t * t;
@@ -301,7 +352,11 @@ namespace SpaceJump.View
             float sinceAppear = t - (total - MoonAppears);
             bool moonVisible = landing || arrived || (away && sinceAppear > 0f);
             _moon.gameObject.SetActive(moonVisible);
-            if (!moonVisible) return;
+            if (!moonVisible)
+            {
+                if (_backdrop != null) _backdrop.gameObject.SetActive(false);
+                return;
+            }
 
             Vector3 far = OnScreen(7.5f, 12f, PlanetDepth);
             Vector3 near = OnScreen(6.3f, 2.6f, PlanetDepth);
@@ -309,6 +364,18 @@ namespace SpaceJump.View
             float descent = arrived ? 1f : landing ? Smooth((film - 0.8f) / (GameFlow.LandingTouchdown - 0.8f)) : 0f;
             Vector3 pos = Vector3.Lerp(far, near, approach);
             float scale = Mathf.Lerp(0.12f, 0.24f, approach);
+            if (_backdrop != null)
+            {
+                // The planet ahead is the backdrop: it draws up into the sky, and the ground to
+                // land on comes up from below the screen.
+                _backdrop.gameObject.SetActive(true);
+                _backdrop.localPosition = Vector3.Lerp(pos, OnScreen(7.4f, 4.4f, PlanetDepth), descent);
+                _backdrop.localScale = Vector3.one * (WorldRadius * Mathf.Lerp(scale * 0.5f, BackdropSize, descent));
+                _moon.gameObject.SetActive(landing || arrived);
+                _moon.localPosition = Vector3.Lerp(_parked - ScreenUp * 26f, _parked, descent);
+                _moon.localScale = Vector3.one * WorldRadius;
+                return;
+            }
             _moon.localPosition = Vector3.Lerp(pos, _parked, descent);
             _moon.localScale = Vector3.one * WorldRadius * Mathf.Lerp(scale, 1f, descent);
         }

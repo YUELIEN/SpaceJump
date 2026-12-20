@@ -47,6 +47,12 @@ namespace SpaceJump.Data
         public List<LevelProgress> level_progress = new List<LevelProgress>();
         public CollectionData collection = new CollectionData();
 
+        /// <summary>True when the level has been finished. Unlike Level, it adds nothing to the save.</summary>
+        public bool IsCompleted(string id)
+        {
+            return level_progress.Exists(x => x.id == id && x.completed);
+        }
+
         public LevelProgress Level(string id)
         {
             LevelProgress p = level_progress.Find(x => x.id == id);

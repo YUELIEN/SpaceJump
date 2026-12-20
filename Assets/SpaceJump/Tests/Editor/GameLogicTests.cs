@@ -171,20 +171,120 @@ namespace SpaceJump.Tests
             _rules.energyMax = 100; // keep the boost out of this score check
             _runner.Tick(1.0);
             ActiveEvent group = _runner.Active[0];
-            Assert.AreEqual(8, group.BeatHit.Length);
-            Assert.AreEqual(2 * _level.BeatInterval, group.BeatInterval, 1e-9); // one every other beat of the music
-            for (int i = 0; i < 8; i++)
+            int n = _rules.beatGroupBeats;
+            Assert.AreEqual(n, group.BeatHit.Length);
+            Assert.AreEqual(_rules.beatEvery * _level.BeatInterval, group.BeatInterval, 1e-9);
+            for (int i = 0; i < n; i++)
             {
                 // Taking off on the beat is the hit; the landing a moment later only counts as a jump.
                 double beat = group.FirstBeatTime + i * group.BeatInterval;
                 _runner.Tick(beat);
                 _runner.OnMotion(MotionType.JumpStart, beat + 0.05);
-                _runner.OnMotion(MotionType.JumpLand, beat + 0.4);
+                _runner.OnMotion(MotionType.JumpLand, beat + 0.3);
             }
             _runner.Tick(group.WindowEnd + 0.1);
-            Assert.AreEqual(8, group.BeatsHit);
+            Assert.AreEqual(n, group.BeatsHit);
             Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(8 * (10 + 40), _score.Score);
+            Assert.AreEqual(n * (_rules.scoreJump + _rules.scoreBeat), _score.Score);
+        }
+
+        [Test]
+        public void BeatGroup_EachTakeOffBelongsToOneBeatOnly_AtTheFastestMusic()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
+            _level.bpm = 128f;
+            _runner.Tick(1.0);
+            ActiveEvent group = _runner.Active[0];
+            // Exactly between two beats: too far from both, at any tempo.
+            double between = group.FirstBeatTime + 0.5 * group.BeatInterval;
+            _runner.Tick(between);
+            _runner.OnMotion(MotionType.JumpStart, between);
+            Assert.AreEqual(0, group.BeatsHit);
+            // And a little late for a beat is still that beat, once.
+            double late = group.FirstBeatTime + group.BeatInterval + 0.15;
+            _runner.Tick(late);
+            _runner.OnMotion(MotionType.JumpStart, late);
+            _runner.OnMotion(MotionType.JumpStart, late + 0.02);
+            Assert.AreEqual(1, group.BeatsHit);
+            Assert.IsTrue(group.BeatHit[1]);
+        }
+
+        [Test]
+        public void Monster_TakesTheJumpsItsEventAsksFor()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.BlackHoleMonster, 36), new LevelEventDef(40f, LevelEventType.BlackHoleMonster));
+            _runner.Tick(1.0);
+            Assert.AreEqual(36, _runner.Active[0].Target);
+            _runner.Tick(30.0);
+            _runner.Tick(40.0);
+            Assert.AreEqual(1, _runner.Active.Count);
+            Assert.AreEqual(_rules.monsterTarget, _runner.Active[0].Target);
+        }
+
+        [Test]
+        public void Levels_OpenOneAfterAnother()
+        {
+            var done = new HashSet<string>();
+            Assert.IsTrue(LevelDefinition.IsOpen("moon", done.Contains));
+            Assert.IsFalse(LevelDefinition.IsOpen("mars", done.Contains));
+            done.Add("moon");
+            Assert.IsTrue(LevelDefinition.IsOpen("mars", done.Contains));
+            Assert.IsFalse(LevelDefinition.IsOpen("saturn", done.Contains));
+            Assert.IsFalse(LevelDefinition.IsOpen("blackhole", done.Contains));
+            done.Add("mars");
+            done.Add("saturn");
+            Assert.IsTrue(LevelDefinition.IsOpen("blackhole", done.Contains));
+            Assert.IsFalse(LevelDefinition.IsOpen("nowhere", done.Contains));
+            Assert.AreEqual("mars", LevelDefinition.NextOf("moon"));
+            Assert.AreEqual("blackhole", LevelDefinition.NextOf("saturn"));
+            Assert.IsNull(LevelDefinition.NextOf("blackhole"));
+        }
+
+        // Every level in the catalogue, played by nobody: its events come in time order, one at a
+        // time with a breath between them, and the last is over well before the clock runs out,
+        // which leaves room for the landing.
+        [TestCase("moon")]
+        [TestCase("mars")]
+        [TestCase("saturn")]
+        [TestCase("blackhole")]
+        public void Level_EventsComeOneAtATime_AndEndBeforeTheClock(string id)
+        {
+            LevelDefinition level = LevelDefinition.Create(id);
+            try
+            {
+                Assert.AreEqual(id, level.levelId);
+                Assert.AreEqual(id, level.Info.Id);
+                Assert.That(level.bpm, Is.InRange(100f, 130f), "the music keeps to the speed children skip at");
+                Assert.GreaterOrEqual(level.events.Count, 20);
+                Assert.AreEqual(LevelEventType.BlackHoleMonster, level.events[level.events.Count - 1].type);
+                for (int i = 1; i < level.events.Count; i++) Assert.Greater(level.events[i].time, level.events[i - 1].time);
+
+                var rules = new GameRules();
+                var runner = new LevelRunner(level, rules, new ScoreKeeper(rules), new FakeMotion());
+                int started = 0;
+                double lastEnd = -10;
+                runner.EventStarted += e =>
+                {
+                    started++;
+                    Assert.AreEqual(1, runner.Active.Count, "event " + e.Index + " (" + e.Type + ") starts while another is going");
+                    Assert.GreaterOrEqual(e.StartTime - lastEnd, 1.0, "event " + e.Index + " (" + e.Type + ") follows too closely");
+                    if (e.Type == LevelEventType.BlackHoleMonster)
+                    {
+                        // A monster is beaten by skipping at an ordinary speed, with time to spare.
+                        double perMinute = e.Target / (e.WindowEnd - e.WindowStart) * 60.0;
+                        Assert.That(perMinute, Is.InRange(80.0, 110.0), "monster asks for " + perMinute + " jumps a minute");
+                    }
+                };
+                runner.EventResolved += e => lastEnd = runner.LastResolveTime;
+                for (double t = 0; t <= level.duration - 5.0; t += 0.05) runner.Tick(t);
+                Assert.AreEqual(level.events.Count, started);
+                Assert.IsTrue(runner.AllEventsDone, "the last event is still going 5 seconds before the clock runs out");
+                Assert.IsFalse(runner.IsFinished);
+            }
+            finally
+            {
+                Object.DestroyImmediate(level);
+            }
         }
 
         [Test]
@@ -212,7 +312,8 @@ namespace SpaceJump.Tests
             ActiveEvent group = _runner.Active[0];
             double beat = group.FirstBeatTime;
             _runner.Tick(beat);
-            _runner.OnMotion(MotionType.JumpStart, beat - 0.45);
+            // Off the ground half a beat early, down again exactly on the beat.
+            _runner.OnMotion(MotionType.JumpStart, beat - 0.5 * group.BeatInterval);
             _runner.OnMotion(MotionType.JumpLand, beat);
             Assert.AreEqual(0, group.BeatsHit);
         }
@@ -223,12 +324,12 @@ namespace SpaceJump.Tests
             Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
             _runner.Tick(1.0);
             ActiveEvent group = _runner.Active[0];
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < group.BeatHit.Length; i++)
             {
                 double offBeat = group.FirstBeatTime + (i + 0.5) * group.BeatInterval;
                 _runner.Tick(offBeat);
                 _runner.OnMotion(MotionType.JumpStart, offBeat);
-                _runner.OnMotion(MotionType.JumpLand, offBeat + 0.3);
+                _runner.OnMotion(MotionType.JumpLand, offBeat + 0.2);
             }
             _runner.Tick(group.WindowEnd + 0.1);
             Assert.AreEqual(0, group.BeatsHit);

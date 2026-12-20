@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SpaceJump.Audio;
 using SpaceJump.Data;
+using SpaceJump.Game;
 using SpaceJump.Pose;
 using TMPro;
 using UnityEngine;
@@ -63,17 +64,42 @@ namespace SpaceJump.UI
             Changed?.Invoke();
         }
 
-        /// <summary>The moon was chosen: show how to place the camera first when the camera is in use.</summary>
-        public void ChooseMoon()
+        string _chosen;
+
+        /// <summary>A planet was chosen: show how to place the camera first when the camera is in use.</summary>
+        public void Choose(string levelId)
         {
+            if (!_flow.IsOpen(levelId)) return;
+            _chosen = levelId;
             if (_boot.UsingCamera && Current != Screen.Placement) Show(Screen.Placement);
             else StartLevel();
+        }
+
+        /// <summary>
+        /// The Enter key: on the camera tips, go on with the planet already chosen; otherwise go to
+        /// the first planet not visited yet, or to the last one when all have been.
+        /// </summary>
+        public void ChooseDefault()
+        {
+            if (Current == Screen.Placement && _chosen != null)
+            {
+                StartLevel();
+                return;
+            }
+            string id = LevelDefinition.Catalogue[0].Id;
+            foreach (LevelInfo info in LevelDefinition.Catalogue)
+            {
+                if (!_flow.IsOpen(info.Id)) break;
+                id = info.Id;
+                if (!_flow.Save.IsCompleted(info.Id)) break;
+            }
+            Choose(id);
         }
 
         void StartLevel()
         {
             Show(Screen.None);
-            _flow.StartRun();
+            _flow.StartLevel(_chosen ?? _flow.Level.levelId);
         }
 
         // ── Shared parts ─────────────────────────────────────────────────
@@ -135,45 +161,50 @@ namespace SpaceJump.UI
         void FillPlanets()
         {
             Clear(_planetRoot);
-            LevelProgress moon = _flow.Save.Level("moon");
-            string[] names = { "月球", "火星", "土星環", "黑洞" };
-            string[] pictures = { "PlanetMoon", "PlanetSmall", "PlanetSaturn", "CardBlackHole" };
-            for (int i = 0; i < names.Length; i++)
+            LevelInfo[] levels = LevelDefinition.Catalogue;
+            for (int i = 0; i < levels.Length; i++)
             {
-                bool open = i == 0;
-                RectTransform card = Card(names[i], _planetRoot, new Vector2((i - 1.5f) * 430f, -10f), new Vector2(390f, 540f));
+                LevelInfo level = levels[i];
+                bool open = _flow.IsOpen(level.Id);
+                bool visited = open && _flow.Save.IsCompleted(level.Id);
+                RectTransform card = Card(level.Title, _planetRoot, new Vector2((i - (levels.Length - 1) * 0.5f) * 430f, -10f), new Vector2(390f, 540f));
                 // A picture of the planet itself, rendered from the same model the game flies to.
                 RectTransform planet = UiKit.Rect("Planet", card);
                 var picture = planet.gameObject.AddComponent<RawImage>();
-                picture.texture = Resources.Load<Texture2D>("Sky/" + pictures[i]);
+                picture.texture = Resources.Load<Texture2D>("Sky/" + level.Picture);
                 picture.color = new Color(1f, 1f, 1f, open ? 1f : 0.4f);
                 picture.raycastTarget = false;
                 Centered(planet, new Vector2(0f, 90f), new Vector2(270f, 270f));
-                TextMeshProUGUI name = UiKit.Label("Name", card, names[i], 62f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
+                TextMeshProUGUI name = UiKit.Label("Name", card, level.Title, 62f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
                 Centered(name.rectTransform, new Vector2(0f, -95f), new Vector2(370f, 80f));
 
                 string info;
-                if (!open) info = "還不能去";
-                else if (!moon.completed) info = "還沒去過";
-                else info = new string('★', moon.best_stars) + new string('☆', 3 - moon.best_stars);
-                TextMeshProUGUI sub = UiKit.Label("Info", card, info, open && moon.completed ? 64f : 36f,
+                if (!open) info = "先去" + levels[i - 1].Title;
+                else if (!visited) info = "還沒去過";
+                else
+                {
+                    int stars = _flow.Save.Level(level.Id).best_stars;
+                    info = new string('★', stars) + new string('☆', 3 - stars);
+                }
+                TextMeshProUGUI sub = UiKit.Label("Info", card, info, visited ? 64f : 36f,
                     open ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f));
                 Centered(sub.rectTransform, new Vector2(0f, -185f), new Vector2(370f, 80f));
 
                 if (open)
                 {
-                    if (_flow.Save.collection.badges.Contains("moon"))
+                    if (_flow.Save.collection.badges.Contains(level.Id))
                     {
-                        TextMeshProUGUI badge = UiKit.Label("Badge", card, "月球徽章", 30f, Palette.Paper);
+                        TextMeshProUGUI badge = UiKit.Label("Badge", card, level.Title + "徽章", 30f, Palette.Paper);
                         Image badgeBg = UiKit.Box("BadgeBg", card, Palette.Copper);
-                        Centered(badgeBg.rectTransform, new Vector2(100f, 215f), new Vector2(170f, 50f));
+                        Centered(badgeBg.rectTransform, new Vector2(88f, 215f), new Vector2(194f, 50f));
                         badge.transform.SetParent(badgeBg.transform, false);
                         UiKit.Stretch(badge.rectTransform);
                     }
                     Image fill = card.Find("Fill").GetComponent<Image>();
                     fill.raycastTarget = true;
                     var button = fill.gameObject.AddComponent<Button>();
-                    button.onClick.AddListener(ChooseMoon);
+                    string id = level.Id;
+                    button.onClick.AddListener(() => Choose(id));
                 }
                 else
                 {

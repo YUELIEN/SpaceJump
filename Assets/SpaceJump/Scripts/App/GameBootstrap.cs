@@ -39,7 +39,7 @@ namespace SpaceJump
             Application.targetFrameRate = 60;
 
             var motionConfig = ScriptableObject.CreateInstance<MotionConfig>();
-            LevelDefinition level = LevelDefinition.CreateMoon();
+            LevelDefinition level = LevelDefinition.Create(GameFlow.SelectedLevelId);
             var rules = new GameRules();
 
             var audioDirector = new GameObject("Audio").AddComponent<AudioDirector>();

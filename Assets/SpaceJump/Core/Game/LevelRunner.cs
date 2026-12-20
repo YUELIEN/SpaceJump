@@ -198,18 +198,25 @@ namespace SpaceJump.Game
                     e.BeatInterval = interval * Math.Max(1, _rules.beatEvery);
                     e.FirstBeatTime = start + _rules.beatLeadIn * interval;
                     e.BeatHit = new bool[Math.Max(1, _rules.beatGroupBeats)];
-                    e.WindowStart = e.FirstBeatTime - _rules.beatTolerance;
-                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * e.BeatInterval + _rules.beatTolerance;
+                    e.WindowStart = e.FirstBeatTime - BeatTolerance(e);
+                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * e.BeatInterval + BeatTolerance(e);
                     break;
                 }
                 case LevelEventType.BlackHoleMonster:
                     e.WindowStart = def.time;
                     e.WindowEnd = def.time + _rules.monsterSeconds;
-                    e.Target = _rules.monsterTarget;
+                    e.Target = def.amount > 0 ? def.amount : _rules.monsterTarget;
                     break;
             }
             _active.Add(e);
             EventStarted?.Invoke(e);
+        }
+
+        // How far from its moment a take-off still counts. Never as much as half the gap between
+        // two of them, so that each take-off can only belong to one.
+        double BeatTolerance(ActiveEvent e)
+        {
+            return Math.Min(_rules.beatTolerance, 0.45 * e.BeatInterval);
         }
 
         void JudgeBeat(ActiveEvent e, double levelTime)
@@ -218,7 +225,7 @@ namespace SpaceJump.Game
             int i = (int)Math.Round((t - e.FirstBeatTime) / e.BeatInterval);
             if (i < 0 || i >= e.BeatHit.Length || e.BeatHit[i]) return;
             double beatTime = e.FirstBeatTime + i * e.BeatInterval;
-            if (Math.Abs(t - beatTime) > _rules.beatTolerance) return;
+            if (Math.Abs(t - beatTime) > BeatTolerance(e)) return;
             e.BeatHit[i] = true;
             e.BeatsHit++;
             _score.OnBeatHit();

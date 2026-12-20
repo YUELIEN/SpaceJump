@@ -43,6 +43,9 @@ namespace SpaceJump
         public static readonly Color EarthOcean = Hex("8494C8");
         public static readonly Color EarthLand = Hex("86C2B0");
 
+        // The dust of Mars: the rock colour of the small planet's model.
+        public static readonly Color Rust = Hex("9A6240");
+
         // Bright friends: the planets passed on the way and the aliens who join the escort.
         public static readonly Color Mint = Hex("8FE0C4");
         public static readonly Color MintDark = Hex("4FA98C");

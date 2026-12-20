@@ -392,7 +392,7 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// A meteor shower to the music: one meteor every other beat, from the right and the left in turn,
+    /// A meteor shower to the music: one meteor a beat, from the right and the left in turn,
     /// each timed to reach the target ring on its side exactly on its beat. Jump on the beat and
     /// the mecha throws the fist on that side and smashes it; miss the beat and that meteor
     /// knocks on the mecha's shoulder and tumbles away.
@@ -403,8 +403,8 @@ namespace SpaceJump.View
         const float Reach = 6.1f;        // as far out as a fist reaches: each meteor is here on its beat
         const float Shoulder = 3.9f;
         const float Size = 1.7f;
-        const int BeatsAhead = 2;        // how long before its moment a meteor comes into view: one in sight a side
-        const float Tolerance = 0.38f;   // after this long past its moment, it has been missed
+        const float FlightSeconds = 2.2f; // how long before its moment a meteor comes into view
+        const float Tolerance = 0.32f;   // after this long past its moment, it has been missed
         static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
         enum State { Waiting, Flying, Punched, Struck, Missed, Gone }
@@ -481,7 +481,7 @@ namespace SpaceJump.View
         public override void Tick(double now)
         {
             double interval = Event.BeatInterval;
-            float speed = (Start - Reach) / (float)(BeatsAhead * interval);
+            float speed = (Start - Reach) / FlightSeconds;
             for (int i = 0; i < _rocks.Length; i++)
             {
                 Rock rock = _rocks[i];
@@ -489,7 +489,7 @@ namespace SpaceJump.View
                 switch (rock.State)
                 {
                     case State.Waiting:
-                        if (now < beatTime - BeatsAhead * interval) break;
+                        if (now < beatTime - FlightSeconds) break;
                         rock.State = State.Flying;
                         rock.T.gameObject.SetActive(true);
                         rock.T.position = Place(rock, Start);

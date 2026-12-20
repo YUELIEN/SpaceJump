@@ -39,6 +39,9 @@ namespace SpaceJump
 
         // Set before a scene reload so the new scene goes straight into a run ("play again").
         static bool s_startOnLoad;
+        // The level the scene is built for. It stays through scene reloads (play again, go home).
+        static string s_levelId = LevelDefinition.Catalogue[0].Id;
+        public static string SelectedLevelId => s_levelId;
         /// <summary>Set before a scene reload so the home screen opens on the planet list.</summary>
         public static bool OpenPlanetsOnLoad;
 
@@ -77,6 +80,10 @@ namespace SpaceJump
         public float CountdownRemaining { get; private set; }
         public int LastStars { get; private set; }
         public bool LastRunNewBadge { get; private set; }
+        /// <summary>The level this run opened by finishing its own for the first time, or null.</summary>
+        public string LastRunOpened { get; private set; }
+        /// <summary>True when this run finished the last level for the first time.</summary>
+        public bool LastRunFinishedAll { get; private set; }
         /// <summary>The alien friend this run gave, or null.</summary>
         public string LastAlienDrop { get; private set; }
         public bool LastAlienIsNew { get; private set; }
@@ -170,6 +177,29 @@ namespace SpaceJump
             Set(FlowState.Calibrating);
         }
 
+        /// <summary>
+        /// Start a run of the level with this id: at once when it is the one this scene was built
+        /// for, otherwise after loading the scene again for it (its own music, its own planet).
+        /// </summary>
+        public void StartLevel(string id)
+        {
+            if (State != FlowState.Home || !IsOpen(id)) return;
+            if (id == Level.levelId)
+            {
+                StartRun();
+                return;
+            }
+            s_levelId = id;
+            s_startOnLoad = true;
+            Reload();
+        }
+
+        /// <summary>True when the level can be played: the first always, the others once the one before is finished.</summary>
+        public bool IsOpen(string id)
+        {
+            return LevelDefinition.IsOpen(id, Save.IsCompleted);
+        }
+
         /// <summary>Pause from the keyboard. Tracking loss pauses by itself.</summary>
         public void Pause()
         {
@@ -212,6 +242,7 @@ namespace SpaceJump
         public void ClearSave()
         {
             SaveService.Delete();
+            s_levelId = LevelDefinition.Catalogue[0].Id;   // with nothing finished, only the first is open
             GoHome();
         }
 
@@ -389,6 +420,9 @@ namespace SpaceJump
 
             LastStars = Score.Stars;
             LevelProgress progress = Save.Level(Level.levelId);
+            string next = LevelDefinition.NextOf(Level.levelId);
+            LastRunOpened = progress.completed ? null : next;
+            LastRunFinishedAll = !progress.completed && next == null;
             progress.completed = true;
             progress.best_stars = Mathf.Max(progress.best_stars, LastStars);
             progress.best_score = Mathf.Max(progress.best_score, Score.Score);
