@@ -73,6 +73,8 @@ namespace SpaceJump.View
         bool _launched, _departed, _landed, _cheered;
         Color _dust;            // what the landing kicks up
         Transform _backdrop;    // a planet that stays in the sky over the landing (Saturn); usually none
+        BlackHole _hole;        // on the last trip: the way home is through it
+        bool _through;
 
         public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha, AstronautView astronaut)
         {
@@ -222,6 +224,8 @@ namespace SpaceJump.View
                 case "blackhole":
                     // Out of the far side of the black hole, and home: the same ground it left from.
                     _dust = Palette.EarthLand;
+                    _hole = BlackHole.Create(transform);
+                    _hole.gameObject.SetActive(false);
                     return Build.Model("PlanetEarth", transform, _parked, WorldRadius, new Vector3(-28f, 140f, 12f));
                 default:
                     _dust = Palette.MoonRock;
@@ -349,6 +353,12 @@ namespace SpaceJump.View
                 _earth.localScale = Vector3.one * WorldRadius * Mathf.Lerp(1f, 0.3f, Smooth(t / 22f));
             }
 
+            if (_hole != null)
+            {
+                UpdateHole(away, landing, arrived, t, total, film);
+                return;
+            }
+
             float sinceAppear = t - (total - MoonAppears);
             bool moonVisible = landing || arrived || (away && sinceAppear > 0f);
             _moon.gameObject.SetActive(moonVisible);
@@ -378,6 +388,54 @@ namespace SpaceJump.View
             }
             _moon.localPosition = Vector3.Lerp(pos, _parked, descent);
             _moon.localScale = Vector3.one * WorldRadius * Mathf.Lerp(scale, 1f, descent);
+        }
+
+        const float HoleSwallows = 1.8f;    // seconds into the landing when the mecha goes in
+        const float HoleBehind = 2.9f;      // and when it is out of the far side, the hole gone
+
+        // The last trip. The black hole is ahead all the way, on the left (the monsters of this
+        // place come on the right), and grows as it nears. In the landing it comes up behind the
+        // mecha, which goes in; out of the far side the hole falls behind and the Earth comes up.
+        void UpdateHole(bool away, bool landing, bool arrived, float t, float total, float film)
+        {
+            float approach = Smooth((t - 6f) / (total - 16f));
+            // Nearer than the planets going by, which pass behind it.
+            const float depth = PlanetDepth - 7f;
+            Vector3 pos = Vector3.Lerp(OnScreen(-10.1f, 2.1f, depth), OnScreen(-7.4f, 0.7f, depth), approach);
+            float size = Mathf.Lerp(0.3f, 1.35f, approach);
+            bool visible = away && !arrived && t > 6f;
+            _hole.Spin = -70f;
+            if (landing)
+            {
+                float pull = Smooth(film / HoleSwallows);
+                float leave = Smooth((film - HoleSwallows) / (HoleBehind - HoleSwallows));
+                pos = Vector3.Lerp(pos, OnScreen(0f, 0.2f, depth), pull) - ScreenUp * 9f * leave;
+                size = Mathf.Lerp(size, 2.5f, pull) * (1f - leave);
+                visible = film < HoleBehind;
+                _hole.Spin = Mathf.Lerp(-70f, -460f, pull);
+                if (!_through && film >= HoleSwallows)
+                {
+                    _through = true;
+                    Vector3 middle = Beside(0f, 1.2f);
+                    Build.Burst(middle, Palette.Lemon, 70, 9f, 0.26f);
+                    Build.Burst(middle, Palette.Rose, 50, 7f, 0.22f);
+                    Build.Burst(middle, Palette.LilacDark, 50, 6f, 0.22f);
+                    if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.45f);
+                    _flow.Audio.Play(SpaceJump.Audio.Sfx.Whoosh);
+                }
+            }
+            _hole.gameObject.SetActive(visible);
+            if (visible)
+            {
+                _hole.transform.localPosition = pos;
+                _hole.transform.localScale = Vector3.one * Mathf.Max(0.001f, size);
+            }
+
+            // Home: the ground it left from comes up from below once the hole is behind.
+            float descent = arrived ? 1f : landing ? Smooth((film - HoleSwallows - 0.3f) / (GameFlow.LandingTouchdown - HoleSwallows - 0.3f)) : 0f;
+            _moon.gameObject.SetActive(arrived || (landing && film > HoleSwallows));
+            _moon.localPosition = Vector3.Lerp(_parked - ScreenUp * 26f, _parked, descent);
+            _moon.localScale = Vector3.one * WorldRadius;
         }
 
         // The engines burn with the thrust, and the lamps on the cockpit sill show the stored energy.

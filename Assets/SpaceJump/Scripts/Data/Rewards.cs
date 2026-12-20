@@ -77,8 +77,8 @@ namespace SpaceJump.Data
             new Monster { Id = "monster_moon", Name = "月球怪", Level = "moon", Color = Palette.Lemon },
             new Monster { Id = "monster_mars", Name = "沙塵怪", Level = "mars", Color = Palette.Rust },
             new Monster { Id = "monster_saturn", Name = "冰環怪", Level = "saturn", Color = Palette.Mint },
-            new Monster { Id = "monster_blackhole", Name = "黑洞怪", Level = "blackhole", Color = Palette.Chrome },
-            new Monster { Id = "monster_king", Name = "黑洞怪王", Level = "blackhole", Color = Palette.Chrome },
+            new Monster { Id = "monster_blackhole", Name = "黑洞怪", Level = "blackhole", Color = Palette.Void },
+            new Monster { Id = "monster_king", Name = "黑洞怪王", Level = "blackhole", Color = Palette.Void },
         };
 
         /// <summary>The friend that turns up in a level: its aliens in turn, by how many came before.</summary>

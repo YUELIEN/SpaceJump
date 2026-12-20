@@ -250,14 +250,16 @@ namespace SpaceJump.View
         public static ComboActor Create(Transform stage, ActiveEvent e)
         {
             ComboActor a = Make<ComboActor>(stage, "GravityLock", e);
-            a.transform.localPosition = StageView.MonsterSpot + Vector3.up * 0.5f;
+            a.transform.localPosition = StageView.MonsterSpot + Vector3.up * 0.1f;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
             Transform tilt = Build.Group("DiscTilt", a.transform);
-            tilt.localEulerAngles = new Vector3(-58f, 0f, 0f);
+            tilt.rotation = BlackHole.DiscTurn(18f, 0f);
             a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.62f);
             foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            Build.Part(PrimitiveType.Sphere, "Core", a.transform, "Pencil", Vector3.zero, Vector3.one * 0.55f);
+            Build.Part(PrimitiveType.Sphere, "Core", a.transform, "Void", Vector3.zero, Vector3.one * 1.24f)
+                .GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            BlackHole.Facing("Rim", a.transform, 0.65f, 0.06f, Palette.Lemon);
 
             int n = e.Moves.Length;
             a._lamps = new Transform[n];
@@ -267,7 +269,7 @@ namespace SpaceJump.View
             {
                 // In a row over the lock, in the order the moves are to be done: left to right on the screen.
                 float x = (i - (n - 1) * 0.5f) * -0.62f;
-                a._lamps[i] = Build.Part(PrimitiveType.Sphere, "Lamp" + i, a.transform, "StoneDark", new Vector3(x, 1.05f, 0f), Vector3.one * 0.34f);
+                a._lamps[i] = Build.Part(PrimitiveType.Sphere, "Lamp" + i, a.transform, "StoneDark", new Vector3(x, 1.65f, 0f), Vector3.one * 0.34f);
                 a._lampRenderers[i] = a._lamps[i].GetComponent<Renderer>();
                 a._lampRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
@@ -302,7 +304,7 @@ namespace SpaceJump.View
             float bob = Mathf.Sin((float)now * 2.4f) * 0.1f;
             if (!Resolved)
             {
-                transform.localPosition = StageView.MonsterSpot + Vector3.up * (0.5f + bob);
+                transform.localPosition = StageView.MonsterSpot + Vector3.up * (0.1f + bob);
                 transform.localScale = Vector3.one * Size * appear;
                 return;
             }

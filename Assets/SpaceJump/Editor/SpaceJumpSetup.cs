@@ -100,6 +100,16 @@ namespace SpaceJump.EditorTools
             Material copperLine = Make("CopperLine", "Universal Render Pipeline/Particles/Unlit");
             copperLine.SetColor("_BaseColor", Palette.Copper);
             EditorUtility.SetDirty(copperLine);
+
+            // A line in whatever colour its renderer gives it.
+            Material line = Make("Line", "Universal Render Pipeline/Particles/Unlit");
+            line.SetColor("_BaseColor", Color.white);
+            EditorUtility.SetDirty(line);
+
+            // The inside of a black hole: unlit, so that it is a flat black with no shine on it.
+            Material hole = Make("Void", "Universal Render Pipeline/Unlit");
+            hole.SetColor("_BaseColor", Palette.Void);
+            EditorUtility.SetDirty(hole);
         }
 
         static Material Make(string name, string shaderName)

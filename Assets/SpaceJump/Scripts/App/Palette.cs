@@ -26,6 +26,8 @@ namespace SpaceJump
         public static readonly Color Suit = Hex("E9E7E1");
         /// <summary>Pencil line and the darkest value. Used instead of black.</summary>
         public static readonly Color Pencil = Hex("3A3D42");
+        /// <summary>The inside of a black hole, and nothing else: the one thing darker than pencil.</summary>
+        public static readonly Color Void = Hex("121317");
         /// <summary>Accent: white light for energy, the rope, gates and success.</summary>
         public static readonly Color Glow = Hex("FFFFFF");
 

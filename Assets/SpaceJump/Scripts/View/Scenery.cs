@@ -103,6 +103,8 @@ namespace SpaceJump.View
             if (Paints.TryGetValue(key, out Material m) && m != null) return m;
             m = new Material(Mats.Get(material)) { name = key };
             m.SetColor("_BaseColor", colour);
+            // Light that is painted shines in its new colour.
+            if (m.IsKeywordEnabled("_EMISSION")) m.SetColor("_EmissionColor", colour * 1.3f);
             Paints[key] = m;
             return m;
         }

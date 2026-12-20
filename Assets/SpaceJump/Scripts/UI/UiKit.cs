@@ -260,6 +260,12 @@ namespace SpaceJump.UI
             }
 
             bool king = monster.Id == "monster_king";
+            bool hole = monster.Level == "blackhole";   // a black ball with a rim of light, in a disc seen face on
+            if (hole)
+            {
+                Part("Disc", disc, Palette.Copper, Vector2.zero, new Vector2(1.42f, 1.42f));
+                if (beaten) Part("Gap", disc, Palette.Paper, Vector2.zero, new Vector2(1.26f, 1.26f));
+            }
             // Behind the ball: horns, or the far side of a ring.
             if (monster.Id == "monster_mars")
             {
@@ -272,7 +278,7 @@ namespace SpaceJump.UI
                 foreach (float x in new[] { -0.2f, 0f, 0.2f })
                     Part("CrownPoint", null, Palette.LemonDark, new Vector2(x, 0.62f), new Vector2(0.13f, 0.13f), 45f);
             }
-            if (beaten) Part("Outline", disc, Palette.Pencil, Vector2.zero, new Vector2(1.04f, 1.04f));
+            if (beaten) Part("Outline", disc, hole ? Palette.Lemon : Palette.Pencil, Vector2.zero, hole ? new Vector2(1.12f, 1.12f) : new Vector2(1.04f, 1.04f));
             Part("Ball", disc, monster.Color, Vector2.zero, Vector2.one);
             switch (monster.Id)
             {
@@ -288,9 +294,6 @@ namespace SpaceJump.UI
                     Part("Ring", null, Palette.LemonDark, new Vector2(0f, -0.26f), new Vector2(1.4f, 0.07f), -12f);
                     Part("Ring", null, Palette.MintDark, new Vector2(0f, -0.36f), new Vector2(1.25f, 0.05f), -12f);
                     break;
-                default:
-                    Part("Ring", null, Palette.Copper, new Vector2(0f, -0.3f), new Vector2(1.35f, 0.06f), 14f);
-                    break;
             }
             if (!beaten) return root;
 
@@ -299,7 +302,7 @@ namespace SpaceJump.UI
                 Part("Eye", disc, Palette.Paper, new Vector2(side * 0.17f, 0.08f), new Vector2(0.26f, 0.3f));
                 Part("Pupil", disc, Palette.Pencil, new Vector2(side * 0.16f, 0.06f), new Vector2(0.11f, 0.13f));
             }
-            Part("Mouth", disc, Palette.Pencil, new Vector2(0f, -0.14f), new Vector2(0.16f, 0.07f));
+            Part("Mouth", disc, hole ? Palette.Paper : Palette.Pencil, new Vector2(0f, -0.14f), new Vector2(0.16f, 0.07f));
             return root;
         }
 
