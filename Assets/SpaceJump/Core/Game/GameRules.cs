@@ -23,6 +23,9 @@ namespace SpaceJump.Game
         public int scoreAlien = 80;
         public int scoreBeat = 20;
         public int scoreMonster = 200;
+        public int scoreSandstorm = 80;
+        public int scoreRingDive = 80;
+        public int scoreCombo = 100;
 
         // Event windows (seconds)
         public float meteorWindowStart = 0.5f;
@@ -52,11 +55,27 @@ namespace SpaceJump.Game
         public int monsterTarget = 30;
         public float monsterSeconds = 20f;
 
-        // Stars
+        // Dust storm (Mars): after the warning, stand still for stillSeconds in one go. A jump
+        // or a squat starts the count again, and the window leaves room for one such slip.
+        public float stillLead = 1.5f;
+        public float stillSeconds = 3f;
+        public float stillWindow = 7f;
+
+        // Ring dive (Saturn): after the warning, be down in a squat for ringSeconds in all.
+        // Coming up for a moment does not lose what has been done.
+        public float ringLead = 1.5f;
+        public float ringSeconds = 3f;
+        public float ringWindow = 6.5f;
+
+        // Combo (black hole): this long for all of its moves.
+        public float comboWindow = 8f;
+
+        // Stars. The jump counts are for a level of about two and a half minutes: 40 and 80 are
+        // what the events alone ask for, give or take, so three stars takes jumping in between too.
         public float star2Rate = 0.5f;
-        public int star2Jumps = 60;
+        public int star2Jumps = 40;
         public float star3Rate = 0.8f;
-        public int star3Jumps = 120;
+        public int star3Jumps = 80;
         public int badgeMinStars = 2;
     }
 }

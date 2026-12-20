@@ -16,6 +16,8 @@ namespace SpaceJump.Game
     {
         public int Index;
         public LevelEventType Type;
+        /// <summary>How many events of the same type came before this one in the level.</summary>
+        public int Ordinal;
         /// <summary>Level time when the event appears.</summary>
         public double StartTime;
         /// <summary>The player's action only counts between WindowStart and WindowEnd.</summary>
@@ -34,6 +36,16 @@ namespace SpaceJump.Game
         // Black hole monster
         public int Progress;
         public int Target;
+
+        // Dust storm and ring dive: how long it has been kept up, and how long it takes.
+        public double Held;
+        public double HoldNeeded;
+        /// <summary>Dust storm: the level time the standing still began again.</summary>
+        public double StillSince;
+
+        // Combo
+        public ComboMove[] Moves;
+        public int MovesDone;
     }
 
     /// <summary>
@@ -48,6 +60,7 @@ namespace SpaceJump.Game
         readonly IMotionState _motion;
         readonly List<LevelEventDef> _timeline;
         readonly List<ActiveEvent> _active = new List<ActiveEvent>();
+        readonly Dictionary<LevelEventType, int> _seen = new Dictionary<LevelEventType, int>();
         int _next;
         double _time;
         bool _started;
@@ -57,6 +70,10 @@ namespace SpaceJump.Game
         /// <summary>A beat was hit: the event and the beat index.</summary>
         public event Action<ActiveEvent, int> BeatHit;
         public event Action<ActiveEvent> MonsterProgress;
+        /// <summary>A move of a combo was done.</summary>
+        public event Action<ActiveEvent> ComboStep;
+        /// <summary>The player moved in a dust storm: the standing still starts again.</summary>
+        public event Action<ActiveEvent> StillBroken;
         /// <summary>A counted jump and the points it gave.</summary>
         public event Action<int> JumpCounted;
         public event Action Finished;
@@ -117,6 +134,25 @@ namespace SpaceJump.Game
                             continue;
                         }
                         break;
+                    case LevelEventType.Sandstorm:
+                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
+                        if (_motion != null && _motion.IsSquatting) BreakStill(e, levelTime);
+                        e.Held = Math.Min(e.HoldNeeded, levelTime - e.StillSince);
+                        if (e.Held >= e.HoldNeeded) { Resolve(e, true); continue; }
+                        break;
+                    case LevelEventType.RingDive:
+                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
+                        if (_motion != null && _motion.IsSquatting) e.Held = Math.Min(e.HoldNeeded, e.Held + dt);
+                        if (e.Held >= e.HoldNeeded) { Resolve(e, true); continue; }
+                        break;
+                    case LevelEventType.Combo:
+                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd || _motion == null) break;
+                        if ((e.Moves[e.MovesDone] == ComboMove.Squat && _motion.IsSquatting)
+                            || (e.Moves[e.MovesDone] == ComboMove.Hand && _motion.IsHandRaised))
+                        {
+                            if (StepCombo(e)) continue;
+                        }
+                        break;
                 }
                 if (!e.Resolved && levelTime > e.WindowEnd) Resolve(e, false);
             }
@@ -136,7 +172,10 @@ namespace SpaceJump.Game
             {
                 case MotionType.JumpStart:
                     foreach (ActiveEvent e in _active)
+                    {
                         if (e.Type == LevelEventType.BeatGroup) JudgeBeat(e, levelTime);
+                        else if (e.Type == LevelEventType.Sandstorm) BreakStill(e, levelTime);
+                    }
                     foreach (ActiveEvent e in _active)
                     {
                         if (e.Type == LevelEventType.Meteor && InWindow(e, levelTime))
@@ -159,6 +198,9 @@ namespace SpaceJump.Game
                             MonsterProgress?.Invoke(e);
                             if (e.Progress >= e.Target) Resolve(e, true);
                         }
+                        else if (e.Type == LevelEventType.Sandstorm) BreakStill(e, levelTime);
+                        else if (e.Type == LevelEventType.Combo && InWindow(e, levelTime) && e.Moves[e.MovesDone] == ComboMove.Jump)
+                            StepCombo(e);
                     }
                     break;
 
@@ -175,8 +217,27 @@ namespace SpaceJump.Game
         void Spawn(LevelEventDef def, int index)
         {
             var e = new ActiveEvent { Index = index, Type = def.type, StartTime = def.time };
+            _seen.TryGetValue(def.type, out int before);
+            e.Ordinal = before;
+            _seen[def.type] = before + 1;
             switch (def.type)
             {
+                case LevelEventType.Sandstorm:
+                    e.WindowStart = def.time + _rules.stillLead;
+                    e.WindowEnd = e.WindowStart + _rules.stillWindow;
+                    e.HoldNeeded = _rules.stillSeconds;
+                    e.StillSince = e.WindowStart;
+                    break;
+                case LevelEventType.RingDive:
+                    e.WindowStart = def.time + _rules.ringLead;
+                    e.WindowEnd = e.WindowStart + _rules.ringWindow;
+                    e.HoldNeeded = _rules.ringSeconds;
+                    break;
+                case LevelEventType.Combo:
+                    e.WindowStart = def.time;
+                    e.WindowEnd = def.time + _rules.comboWindow;
+                    e.Moves = LevelDefinition.MovesOf(def.amount);
+                    break;
                 case LevelEventType.Meteor:
                     e.WindowStart = def.time + _rules.meteorWindowStart;
                     e.WindowEnd = def.time + _rules.meteorWindowEnd;
@@ -232,6 +293,26 @@ namespace SpaceJump.Game
             BeatHit?.Invoke(e, i);
         }
 
+        // Moving in a dust storm: the count of standing still starts again from now.
+        void BreakStill(ActiveEvent e, double levelTime)
+        {
+            if (e.Resolved || levelTime < e.WindowStart || levelTime > e.WindowEnd) return;
+            bool had = levelTime - e.StillSince > 0.3;
+            e.StillSince = levelTime;
+            e.Held = 0;
+            if (had) StillBroken?.Invoke(e);
+        }
+
+        // One move of a combo done. True when that was the last and the event is over.
+        bool StepCombo(ActiveEvent e)
+        {
+            e.MovesDone++;
+            ComboStep?.Invoke(e);
+            if (e.MovesDone < e.Moves.Length) return false;
+            Resolve(e, true);
+            return true;
+        }
+
         void ResolveFirst(LevelEventType type, double levelTime)
         {
             foreach (ActiveEvent e in _active)
@@ -277,6 +358,9 @@ namespace SpaceJump.Game
                 case LevelEventType.Satellite: return _rules.scoreSatellite;
                 case LevelEventType.Alien: return _rules.scoreAlien;
                 case LevelEventType.BlackHoleMonster: return _rules.scoreMonster;
+                case LevelEventType.Sandstorm: return _rules.scoreSandstorm;
+                case LevelEventType.RingDive: return _rules.scoreRingDive;
+                case LevelEventType.Combo: return _rules.scoreCombo;
                 default: return 0; // a beat group scores per beat
             }
         }

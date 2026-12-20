@@ -63,13 +63,16 @@ namespace SpaceJump.Tests
         [Test]
         public void Stars_FollowCompletionRateAndJumps()
         {
-            var s = new ScoreKeeper(new GameRules()) { EventsTotal = 20 };
+            var rules = new GameRules();
+            var s = new ScoreKeeper(rules) { EventsTotal = 20 };
             Assert.AreEqual(1, s.Stars);
             for (int i = 0; i < 10; i++) s.OnEventSuccess(50);
-            for (int i = 0; i < 60; i++) s.OnJump();
+            for (int i = 0; i < rules.star2Jumps - 1; i++) s.OnJump();
+            Assert.AreEqual(1, s.Stars, "half the events, but one jump short");
+            s.OnJump();
             Assert.AreEqual(2, s.Stars);
             for (int i = 0; i < 6; i++) s.OnEventSuccess(50);
-            for (int i = 0; i < 60; i++) s.OnJump();
+            for (int i = 0; i < rules.star3Jumps - rules.star2Jumps; i++) s.OnJump();
             Assert.AreEqual(3, s.Stars);
         }
     }
@@ -255,7 +258,29 @@ namespace SpaceJump.Tests
                 Assert.AreEqual(id, level.levelId);
                 Assert.AreEqual(id, level.Info.Id);
                 Assert.That(level.bpm, Is.InRange(100f, 130f), "the music keeps to the speed children skip at");
-                Assert.GreaterOrEqual(level.events.Count, 20);
+                Assert.GreaterOrEqual(level.events.Count, 12);
+                Assert.That(level.duration, Is.InRange(140f, 165f), "about two and a half minutes");
+                // The breather: in the middle part of the level, and nothing comes during it.
+                Assert.That(level.restAt, Is.InRange(level.duration * 0.35f, level.duration * 0.6f));
+                Assert.GreaterOrEqual(level.restSeconds, 8f);
+                // Each of the later three has one kind of event only it has; the Moon has none of them.
+                var special = new Dictionary<string, LevelEventType>
+                {
+                    { "mars", LevelEventType.Sandstorm }, { "saturn", LevelEventType.RingDive }, { "blackhole", LevelEventType.Combo },
+                };
+                foreach (KeyValuePair<string, LevelEventType> pair in special)
+                {
+                    int count = level.events.FindAll(x => x.type == pair.Value).Count;
+                    if (pair.Key == id) Assert.GreaterOrEqual(count, 2, id + " has its own event at least twice");
+                    else Assert.AreEqual(0, count, id + " has no " + pair.Value);
+                }
+                foreach (LevelEventDef def in level.events)
+                {
+                    if (def.type != LevelEventType.Combo) continue;
+                    ComboMove[] moves = LevelDefinition.MovesOf(def.amount);
+                    Assert.AreEqual(3, moves.Length);
+                    for (int i = 1; i < moves.Length; i++) Assert.AreNotEqual(moves[i - 1], moves[i], "a combo never asks for the same move twice running");
+                }
                 Assert.AreEqual(LevelEventType.BlackHoleMonster, level.events[level.events.Count - 1].type);
                 for (int i = 1; i < level.events.Count; i++) Assert.Greater(level.events[i].time, level.events[i - 1].time);
 
@@ -276,7 +301,13 @@ namespace SpaceJump.Tests
                     }
                 };
                 runner.EventResolved += e => lastEnd = runner.LastResolveTime;
-                for (double t = 0; t <= level.duration - 5.0; t += 0.05) runner.Tick(t);
+                for (double t = 0; t <= level.duration - 5.0; t += 0.05)
+                {
+                    runner.Tick(t);
+                    if (level.IsResting(t)) Assert.AreEqual(0, runner.Active.Count, "something is going on in the breather, at " + t);
+                    // And a moment to get ready again after it.
+                    if (level.IsResting(t - 1.5)) Assert.AreEqual(0, runner.Active.Count, "an event starts right after the breather, at " + t);
+                }
                 Assert.AreEqual(level.events.Count, started);
                 Assert.IsTrue(runner.AllEventsDone, "the last event is still going 5 seconds before the clock runs out");
                 Assert.IsFalse(runner.IsFinished);
@@ -374,11 +405,125 @@ namespace SpaceJump.Tests
         }
 
         [Test]
-        public void MoonLevel_HasTwentyEvents()
+        public void Sandstorm_StandingStill_Succeeds_AndAJumpStartsTheWaitAgain()
         {
-            LevelDefinition moon = LevelDefinition.CreateMoon();
-            Assert.AreEqual(20, moon.events.Count);
-            Object.DestroyImmediate(moon);
+            Build(new LevelEventDef(1f, LevelEventType.Sandstorm));
+            int broken = 0;
+            _runner.StillBroken += e => broken++;
+            _runner.Tick(1.0);
+            ActiveEvent storm = _runner.Active[0];
+            double open = storm.WindowStart;
+            // A jump in the warning does no harm.
+            _runner.OnMotion(MotionType.JumpLand, open - 0.5);
+            _runner.Tick(open + 2.0);
+            Assert.AreEqual(2.0, storm.Held, 1e-6);
+            // A jump two seconds in: back to nothing.
+            _runner.OnMotion(MotionType.JumpStart, open + 2.0);
+            Assert.AreEqual(1, broken);
+            _runner.Tick(open + 3.5);
+            Assert.AreEqual(0, _resolved.Count, "three seconds from the warning, but only one and a half since the jump");
+            _runner.Tick(open + 2.0 + _rules.stillSeconds);
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual(_rules.scoreJump + _rules.scoreSandstorm, _score.Score, "the jump in the warning, and the storm");
+        }
+
+        [Test]
+        public void Sandstorm_JumpingAllTheWayThrough_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Sandstorm));
+            _runner.Tick(1.0);
+            ActiveEvent storm = _runner.Active[0];
+            for (double t = storm.WindowStart; t <= storm.WindowEnd + 0.2; t += 0.5)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpStart, t);
+                _runner.OnMotion(MotionType.JumpLand, t + 0.3);
+            }
+            _runner.Tick(storm.WindowEnd + 0.3);
+            Assert.AreEqual(1, _resolved.Count);
+            Assert.IsFalse(_resolved[0].Success);
+        }
+
+        [Test]
+        public void RingDive_SquatTimeAddsUp_EvenWithAStandUpInBetween()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.RingDive));
+            _runner.Tick(1.0);
+            ActiveEvent ring = _runner.Active[0];
+            double t = ring.WindowStart;
+            _runner.Tick(t);
+            _motion.IsSquatting = true;
+            for (int i = 0; i < 20; i++) _runner.Tick(t += 0.1);   // 2 seconds down
+            Assert.AreEqual(2.0, ring.Held, 1e-6);
+            _motion.IsSquatting = false;
+            for (int i = 0; i < 10; i++) _runner.Tick(t += 0.1);   // 1 second up: nothing lost
+            Assert.AreEqual(2.0, ring.Held, 1e-6);
+            Assert.AreEqual(0, _resolved.Count);
+            _motion.IsSquatting = true;
+            for (int i = 0; i < 11; i++) _runner.Tick(t += 0.1);
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual(_rules.scoreRingDive, _score.Score);
+        }
+
+        [Test]
+        public void RingDive_NeverSquatting_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.RingDive));
+            _runner.Tick(1.0);
+            ActiveEvent ring = _runner.Active[0];
+            _runner.Tick(ring.WindowEnd + 0.1);
+            Assert.IsFalse(_resolved[0].Success);
+        }
+
+        [Test]
+        public void Combo_MovesInOrder_Succeed_AndOutOfOrderMovesAreIgnored()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Combo, 213));   // squat, jump, hand
+            _rules.energyMax = 100;
+            int steps = 0;
+            _runner.ComboStep += e => steps++;
+            _runner.Tick(1.0);
+            ActiveEvent combo = _runner.Active[0];
+            CollectionAssert.AreEqual(new[] { ComboMove.Squat, ComboMove.Jump, ComboMove.Hand }, combo.Moves);
+            // A jump and a raised hand before the squat: not yet.
+            _runner.OnMotion(MotionType.JumpLand, 1.5);
+            _motion.IsHandRaised = true;
+            _runner.Tick(1.6);
+            Assert.AreEqual(0, combo.MovesDone);
+            _motion.IsHandRaised = false;
+            _motion.IsSquatting = true;
+            _runner.Tick(2.5);
+            Assert.AreEqual(1, combo.MovesDone);
+            _motion.IsSquatting = false;
+            _runner.Tick(3.0);
+            _runner.OnMotion(MotionType.JumpLand, 3.4);
+            Assert.AreEqual(2, combo.MovesDone);
+            _motion.IsHandRaised = true;
+            _runner.Tick(4.5);
+            Assert.AreEqual(3, steps);
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual(2 * _rules.scoreJump + _rules.scoreCombo, _score.Score);
+        }
+
+        [Test]
+        public void Combo_NotFinishedInTime_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Combo, 123));
+            _runner.Tick(1.0);
+            _runner.OnMotion(MotionType.JumpLand, 2.0);
+            _runner.Tick(1.0 + _rules.comboWindow + 0.1);
+            Assert.AreEqual(1, _resolved[0].MovesDone);
+            Assert.IsFalse(_resolved[0].Success);
+        }
+
+        [Test]
+        public void EachEvent_KnowsHowManyOfItsKindCameBefore()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Alien), new LevelEventDef(6f, LevelEventType.Meteor), new LevelEventDef(10f, LevelEventType.Alien));
+            var ordinals = new List<int>();
+            _runner.EventStarted += e => ordinals.Add(e.Ordinal);
+            for (double t = 0; t < 15; t += 0.5) _runner.Tick(t);
+            CollectionAssert.AreEqual(new[] { 0, 0, 1 }, ordinals);
         }
     }
 }

@@ -352,29 +352,65 @@ namespace SpaceJump.UI
 
         void BuildCollection()
         {
-            Transform panel = Panel(Screen.Collection, "外星朋友");
+            Transform panel = Panel(Screen.Collection, "太空圖鑑");
             _collectionRoot = UiKit.Rect("Cards", panel);
             UiKit.Stretch(_collectionRoot);
         }
 
+        // A column for each place: its picture and name, the two friends met there, and its
+        // monster (the black hole has two). What has not been met yet is a grey shape.
         void FillCollection()
         {
             Clear(_collectionRoot);
             SaveData save = _flow.Save;
-            for (int i = 0; i < Rewards.Aliens.Length; i++)
+            LevelInfo[] levels = LevelDefinition.Catalogue;
+            for (int i = 0; i < levels.Length; i++)
             {
-                Rewards.Alien alien = Rewards.Aliens[i];
-                bool have = save.collection.aliens.Contains(alien.Id);
-                Vector2 pos = new Vector2((i % 3 - 1) * 400f, 150f - (i / 3) * 350f);
-                RectTransform card = Card(alien.Id, _collectionRoot, pos, new Vector2(350f, 320f));
-                RectTransform badge = UiKit.AlienBadge(card, alien, have, 170f);
-                badge.anchoredPosition = new Vector2(0f, 35f);
-                TextMeshProUGUI name = UiKit.Label("Name", card, have ? alien.Name : "？？", 44f,
-                    have ? Palette.Pencil : Palette.WithAlpha(Palette.StoneDark, 0.6f));
-                Centered(name.rectTransform, new Vector2(0f, -110f), new Vector2(330f, 60f));
+                LevelInfo level = levels[i];
+                float x = (i - (levels.Length - 1) * 0.5f) * 450f;
+                bool open = _flow.IsOpen(level.Id);
+
+                RectTransform planet = UiKit.Rect("Planet", _collectionRoot);
+                var picture = planet.gameObject.AddComponent<RawImage>();
+                picture.texture = Resources.Load<Texture2D>("Sky/" + level.Picture);
+                picture.color = new Color(1f, 1f, 1f, open ? 1f : 0.4f);
+                picture.raycastTarget = false;
+                Centered(planet, new Vector2(x - 110f, 300f), new Vector2(96f, 96f));
+                TextMeshProUGUI title = UiKit.Label("Place", _collectionRoot, level.Title, 50f,
+                    open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f), TextAlignmentOptions.Left);
+                Centered(title.rectTransform, new Vector2(x + 70f, 300f), new Vector2(240f, 70f));
+
+                int column = 0;
+                foreach (Rewards.Alien alien in Rewards.Aliens)
+                {
+                    if (alien.Level != level.Id) continue;
+                    bool have = save.collection.aliens.Contains(alien.Id);
+                    RectTransform card = Card(alien.Id, _collectionRoot, new Vector2(x + (column++ == 0 ? -104f : 104f), 95f), new Vector2(196f, 250f));
+                    RectTransform badge = UiKit.AlienBadge(card, alien, have, 110f);
+                    badge.anchoredPosition = new Vector2(0f, 18f);
+                    TextMeshProUGUI name = UiKit.Label("Name", card, have ? alien.Name : "？？", 36f,
+                        have ? Palette.Pencil : Palette.WithAlpha(Palette.StoneDark, 0.6f));
+                    Centered(name.rectTransform, new Vector2(0f, -88f), new Vector2(190f, 50f));
+                }
+
+                var monsters = new List<Rewards.Monster>();
+                foreach (Rewards.Monster monster in Rewards.Monsters) if (monster.Level == level.Id) monsters.Add(monster);
+                for (int m = 0; m < monsters.Count; m++)
+                {
+                    Rewards.Monster monster = monsters[m];
+                    bool beaten = save.collection.monsters.Contains(monster.Id);
+                    float width = monsters.Count > 1 ? 196f : 404f;
+                    float cx = monsters.Count > 1 ? x + (m == 0 ? -104f : 104f) : x;
+                    RectTransform card = Card(monster.Id, _collectionRoot, new Vector2(cx, -180f), new Vector2(width, 250f));
+                    RectTransform badge = UiKit.MonsterBadge(card, monster, beaten, monsters.Count > 1 ? 104f : 120f);
+                    badge.anchoredPosition = new Vector2(0f, 22f);
+                    TextMeshProUGUI name = UiKit.Label("Name", card, beaten ? monster.Name : "？？", beaten && monster.Name.Length > 3 ? 32f : 36f,
+                        beaten ? Palette.Pencil : Palette.WithAlpha(Palette.StoneDark, 0.6f));
+                    Centered(name.rectTransform, new Vector2(0f, -88f), new Vector2(width - 6f, 50f));
+                }
             }
-            TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "在關卡裡舉手救到小外星人，就會多一位朋友", 34f, Palette.StoneDark);
-            UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1200f, 50f));
+            TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "舉手救到外星朋友、把怪跳成星星，圖鑑就會多一格", 34f, Palette.StoneDark);
+            UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1300f, 50f));
         }
 
         // ── Settings ─────────────────────────────────────────────────────

@@ -84,9 +84,11 @@ namespace SpaceJump
         public string LastRunOpened { get; private set; }
         /// <summary>True when this run finished the last level for the first time.</summary>
         public bool LastRunFinishedAll { get; private set; }
-        /// <summary>The alien friend this run gave, or null.</summary>
+        /// <summary>The alien friend this run gave (the first new one, if any was new), or null.</summary>
         public string LastAlienDrop { get; private set; }
         public bool LastAlienIsNew { get; private set; }
+        /// <summary>Every friend this run added to the picture book.</summary>
+        public readonly System.Collections.Generic.List<string> LastNewAliens = new System.Collections.Generic.List<string>();
         public int TutorialStep { get; private set; }
 
         // IMotionState
@@ -100,7 +102,8 @@ namespace SpaceJump
         int _lastCountdownNumber;
         bool _tutorialPending;
         float _tutorialTimer;
-        int _aliensRescued;
+        readonly System.Collections.Generic.List<string> _rescued = new System.Collections.Generic.List<string>();
+        readonly System.Collections.Generic.List<string> _beaten = new System.Collections.Generic.List<string>();
         bool _resumeAfterCountdown;
 
         public void Init(IPoseSource source, MotionConfig motionConfig, LevelDefinition level, GameRules rules, AudioDirector audio)
@@ -164,8 +167,9 @@ namespace SpaceJump
             Score = new ScoreKeeper(Rules);
             Runner = new LevelRunner(Level, Rules, Score, this);
             Runner.Finished += OnLevelFinished;
-            Runner.EventResolved += e => { if (e.Type == LevelEventType.Alien && e.Success) _aliensRescued++; };
-            _aliensRescued = 0;
+            Runner.EventResolved += OnEventResolved;
+            _rescued.Clear();
+            _beaten.Clear();
             _frozenLevelTime = 0;
             LandingTime = 0f;
             // The first time, the three moves are taught before the level starts.
@@ -413,6 +417,14 @@ namespace SpaceJump
             }
         }
 
+        // The friends waved in and the monsters jumped down to stars go into the picture book.
+        void OnEventResolved(ActiveEvent e)
+        {
+            if (!e.Success) return;
+            if (e.Type == LevelEventType.Alien) _rescued.Add(Rewards.AlienOf(Level.levelId, e.Ordinal).Id);
+            else if (e.Type == LevelEventType.BlackHoleMonster) _beaten.Add(Rewards.MonsterOf(Level.levelId, e.Ordinal).Id);
+        }
+
         void OnLevelFinished()
         {
             _frozenLevelTime = LevelTime;
@@ -435,22 +447,24 @@ namespace SpaceJump
                 LastRunNewBadge = true;
             }
 
-            // Rescuing an alien during the run brings one friend home; new ones come first.
+            // Every friend waved in during the run comes home; the result shows a new one first.
             LastAlienDrop = null;
             LastAlienIsNew = false;
-            if (_aliensRescued > 0)
+            LastNewAliens.Clear();
+            foreach (string id in _rescued)
             {
-                foreach (Rewards.Alien alien in Rewards.Aliens)
-                {
-                    if (Save.collection.aliens.Contains(alien.Id)) continue;
-                    LastAlienDrop = alien.Id;
-                    LastAlienIsNew = true;
-                    Save.collection.aliens.Add(alien.Id);
-                    break;
-                }
-                if (LastAlienDrop == null)
-                    LastAlienDrop = Rewards.Aliens[UnityEngine.Random.Range(0, Rewards.Aliens.Length)].Id;
+                if (Save.collection.aliens.Contains(id)) continue;
+                Save.collection.aliens.Add(id);
+                LastNewAliens.Add(id);
             }
+            if (LastNewAliens.Count > 0)
+            {
+                LastAlienDrop = LastNewAliens[0];
+                LastAlienIsNew = true;
+            }
+            else if (_rescued.Count > 0) LastAlienDrop = _rescued[UnityEngine.Random.Range(0, _rescued.Count)];
+            foreach (string id in _beaten)
+                if (!Save.collection.monsters.Contains(id)) Save.collection.monsters.Add(id);
             SaveService.Save(Save);
 
             Set(FlowState.Result);

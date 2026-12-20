@@ -142,6 +142,19 @@ namespace SpaceJump.UI
             });
         }
 
+        /// <summary>A figure standing still, feet together and arms down: "do not move".</summary>
+        public static Sprite StandIcon()
+        {
+            return MakeIcon((u, v) =>
+            {
+                bool head = new Vector2(u - 0.5f, v - 0.83f).magnitude < 0.13f;
+                bool body = v > 0.36f && v < 0.68f && Mathf.Abs(u - 0.5f) < 0.15f;
+                bool arms = v > 0.36f && v < 0.66f && Mathf.Abs(Mathf.Abs(u - 0.5f) - 0.215f) < 0.04f;
+                bool legs = v > 0.04f && v <= 0.36f && Mathf.Abs(Mathf.Abs(u - 0.5f) - 0.08f) < 0.06f;
+                return head || body || arms || legs;
+            });
+        }
+
         public static Sprite DiscIcon()
         {
             return MakeIcon((u, v) => (new Vector2(u - 0.5f, v - 0.5f)).magnitude < 0.48f);
@@ -169,14 +182,47 @@ namespace SpaceJump.UI
             Sprite disc = DiscIcon();
             Color bodyColor = collected ? alien.Color : Palette.WithAlpha(Palette.StoneDark, 0.25f);
 
-            Image stalk = Box("Stalk", root, bodyColor);
-            Centre(stalk.rectTransform, new Vector2(0f, size * 0.5f), new Vector2(size * 0.06f, size * 0.24f));
-            Image tip = Box("Tip", root, collected ? Palette.Copper : bodyColor);
-            tip.sprite = disc;
-            Centre(tip.rectTransform, new Vector2(0f, size * 0.64f), new Vector2(size * 0.16f, size * 0.16f));
+            // What the friends of its place wear on their heads: a stalk, horns, a ring or a star.
+            switch (alien.Look)
+            {
+                case SpaceJump.Data.Rewards.Look.Horns:
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        Image horn = Box("Horn", root, bodyColor);
+                        Centre(horn.rectTransform, new Vector2(side * size * 0.3f, size * 0.46f), new Vector2(size * 0.13f, size * 0.34f));
+                        horn.rectTransform.localEulerAngles = new Vector3(0f, 0f, -side * 26f);
+                    }
+                    break;
+                case SpaceJump.Data.Rewards.Look.Star:
+                {
+                    Image stalk = Box("Stalk", root, bodyColor);
+                    Centre(stalk.rectTransform, new Vector2(0f, size * 0.5f), new Vector2(size * 0.06f, size * 0.2f));
+                    Image star = Box("Star", root, collected ? Palette.LemonDark : bodyColor);
+                    star.sprite = StarIcon();
+                    Centre(star.rectTransform, new Vector2(0f, size * 0.68f), new Vector2(size * 0.36f, size * 0.36f));
+                    break;
+                }
+                case SpaceJump.Data.Rewards.Look.Ring:
+                    break; // drawn over the body, below
+                default:
+                {
+                    Image stalk = Box("Stalk", root, bodyColor);
+                    Centre(stalk.rectTransform, new Vector2(0f, size * 0.5f), new Vector2(size * 0.06f, size * 0.24f));
+                    Image tip = Box("Tip", root, collected ? Palette.Copper : bodyColor);
+                    tip.sprite = disc;
+                    Centre(tip.rectTransform, new Vector2(0f, size * 0.64f), new Vector2(size * 0.16f, size * 0.16f));
+                    break;
+                }
+            }
             Image body = Box("Body", root, bodyColor);
             body.sprite = disc;
             Centre(body.rectTransform, Vector2.zero, new Vector2(size, size * 0.9f));
+            if (alien.Look == SpaceJump.Data.Rewards.Look.Ring)
+            {
+                Image ring = Box("Ring", root, collected ? Palette.LemonDark : bodyColor);
+                Centre(ring.rectTransform, new Vector2(0f, -size * 0.3f), new Vector2(size * 1.3f, size * 0.07f));
+                ring.rectTransform.localEulerAngles = new Vector3(0f, 0f, -10f);
+            }
             if (!collected) return root;
 
             for (int i = 0; i < alien.Eyes; i++)
@@ -192,6 +238,68 @@ namespace SpaceJump.UI
             Image mouth = Box("Mouth", root, Palette.Pencil);
             mouth.sprite = disc;
             Centre(mouth.rectTransform, new Vector2(0f, -size * 0.2f), new Vector2(size * 0.2f, size * 0.07f));
+            return root;
+        }
+
+        /// <summary>A monster's face: a ball in its colour with what marks it out. A grey ball until it has been beaten.</summary>
+        public static RectTransform MonsterBadge(Transform parent, SpaceJump.Data.Rewards.Monster monster, bool beaten, float size)
+        {
+            RectTransform root = Rect("Monster", parent);
+            root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+            root.pivot = new Vector2(0.5f, 0.5f);
+            root.sizeDelta = new Vector2(size, size);
+            Sprite disc = DiscIcon();
+            Color grey = Palette.WithAlpha(Palette.StoneDark, 0.25f);
+
+            void Part(string name, Sprite sprite, Color colour, Vector2 at, Vector2 partSize, float turn = 0f)
+            {
+                Image img = Box(name, root, beaten ? colour : grey);
+                img.sprite = sprite;
+                Centre(img.rectTransform, at * size, partSize * size);
+                img.rectTransform.localEulerAngles = new Vector3(0f, 0f, turn);
+            }
+
+            bool king = monster.Id == "monster_king";
+            // Behind the ball: horns, or the far side of a ring.
+            if (monster.Id == "monster_mars")
+            {
+                Part("Horn", null, Palette.CopperDark, new Vector2(-0.3f, 0.46f), new Vector2(0.15f, 0.36f), 26f);
+                Part("Horn", null, Palette.CopperDark, new Vector2(0.3f, 0.46f), new Vector2(0.15f, 0.36f), -26f);
+            }
+            if (king)
+            {
+                Part("Crown", null, Palette.LemonDark, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.16f));
+                foreach (float x in new[] { -0.2f, 0f, 0.2f })
+                    Part("CrownPoint", null, Palette.LemonDark, new Vector2(x, 0.62f), new Vector2(0.13f, 0.13f), 45f);
+            }
+            if (beaten) Part("Outline", disc, Palette.Pencil, Vector2.zero, new Vector2(1.04f, 1.04f));
+            Part("Ball", disc, monster.Color, Vector2.zero, Vector2.one);
+            switch (monster.Id)
+            {
+                case "monster_moon":
+                    Part("Crater", disc, Palette.LemonDark, new Vector2(-0.3f, 0.3f), new Vector2(0.2f, 0.2f));
+                    Part("Crater", disc, Palette.LemonDark, new Vector2(0.32f, -0.22f), new Vector2(0.16f, 0.16f));
+                    Part("Crater", disc, Palette.LemonDark, new Vector2(0.24f, 0.34f), new Vector2(0.12f, 0.12f));
+                    break;
+                case "monster_mars":
+                    Part("Dust", null, Palette.Copper, new Vector2(0f, -0.3f), new Vector2(1.25f, 0.06f), 6f);
+                    break;
+                case "monster_saturn":
+                    Part("Ring", null, Palette.LemonDark, new Vector2(0f, -0.26f), new Vector2(1.4f, 0.07f), -12f);
+                    Part("Ring", null, Palette.MintDark, new Vector2(0f, -0.36f), new Vector2(1.25f, 0.05f), -12f);
+                    break;
+                default:
+                    Part("Ring", null, Palette.Copper, new Vector2(0f, -0.3f), new Vector2(1.35f, 0.06f), 14f);
+                    break;
+            }
+            if (!beaten) return root;
+
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Part("Eye", disc, Palette.Paper, new Vector2(side * 0.17f, 0.08f), new Vector2(0.26f, 0.3f));
+                Part("Pupil", disc, Palette.Pencil, new Vector2(side * 0.16f, 0.06f), new Vector2(0.11f, 0.13f));
+            }
+            Part("Mouth", disc, Palette.Pencil, new Vector2(0f, -0.14f), new Vector2(0.16f, 0.07f));
             return root;
         }
 

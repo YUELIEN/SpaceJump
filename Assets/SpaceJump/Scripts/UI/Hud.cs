@@ -65,7 +65,9 @@ namespace SpaceJump.UI
         TextMeshProUGUI _energyLabel, _jumpCount, _scoreText, _comboText, _promptText, _promptSub, _timeText;
         Image _promptIcon;
         RectTransform _promptRoot;
-        Sprite _iconUp, _iconDown, _iconHand, _iconStar, _iconDisc;
+        Sprite _iconUp, _iconDown, _iconHand, _iconStar, _iconDisc, _iconStand;
+        readonly Image[] _comboIcons = new Image[3];
+        bool _restPrompt;
         float _jumpPunch, _comboPunch, _promptPunch;
         ActiveEvent _promptEvent;
         int _shownCombo;
@@ -133,6 +135,7 @@ namespace SpaceJump.UI
             _iconHand = UiKit.HandIcon();
             _iconStar = UiKit.StarIcon();
             _iconDisc = UiKit.DiscIcon();
+            _iconStand = UiKit.StandIcon();
 
             BuildPlay();
             BuildHome();
@@ -382,6 +385,14 @@ namespace SpaceJump.UI
             UiKit.Place(_promptText.rectTransform, new Vector2(0f, 1f), new Vector2(180f, -14f), new Vector2(450f, 96f));
             _promptSub = UiKit.Label("Sub", promptBg.transform, "", 36f, Palette.StoneDark, TextAlignmentOptions.Left);
             UiKit.Place(_promptSub.rectTransform, new Vector2(0f, 0f), new Vector2(184f, 14f), new Vector2(450f, 48f));
+            // For a combo: its moves in a row, in the order to do them.
+            for (int i = 0; i < _comboIcons.Length; i++)
+            {
+                _comboIcons[i] = UiKit.Box("Move" + i, promptBg.transform, Palette.StoneDark);
+                UiKit.Place(_comboIcons[i].rectTransform, new Vector2(0f, 0f), new Vector2(188f + i * 92f, 6f), new Vector2(66f, 66f));
+                _comboIcons[i].preserveAspect = true;
+                _comboIcons[i].gameObject.SetActive(false);
+            }
             _promptRoot.gameObject.SetActive(false);
         }
 
@@ -503,6 +514,8 @@ namespace SpaceJump.UI
         {
             _promptEvent = e;
             _promptPunch = 1f;
+            _restPrompt = false;
+            _promptText.fontSize = 76f;
             _promptRoot.gameObject.SetActive(true);
             switch (e.Type)
             {
@@ -510,8 +523,16 @@ namespace SpaceJump.UI
                 case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
                 case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "邀請外星朋友一起飛"); break;
                 case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著節拍跳！", "隕石進光圈就跳，擊碎它"); break;
-                case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把黑洞怪跳小"); break;
+                case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把" + MonsterName(e) + "跳小"); break;
+                case LevelEventType.Sandstorm: SetPrompt(_iconStand, "站好別動！", "沙塵暴來了"); break;
+                case LevelEventType.RingDive: SetPrompt(_iconDown, "蹲住！", "從土星環下面鑽過去"); break;
+                case LevelEventType.Combo: ShowComboMove(e); break;
             }
+        }
+
+        string MonsterName(ActiveEvent e)
+        {
+            return Rewards.MonsterOf(_flow.Level.levelId, e.Ordinal).Name;
         }
 
         void SetPrompt(Sprite icon, string text, string sub)
@@ -519,6 +540,30 @@ namespace SpaceJump.UI
             _promptIcon.sprite = icon;
             _promptText.text = text;
             _promptSub.text = sub;
+            foreach (Image move in _comboIcons) move.gameObject.SetActive(false);
+        }
+
+        Sprite MoveIcon(ComboMove move)
+        {
+            return move == ComboMove.Jump ? _iconUp : move == ComboMove.Squat ? _iconDown : _iconHand;
+        }
+
+        // A combo shows the move to do now, big, and under it all of its moves in order: the
+        // ones done faded, the one to do now in copper, the ones to come in grey.
+        void ShowComboMove(ActiveEvent e)
+        {
+            ComboMove now = e.Moves[Mathf.Min(e.MovesDone, e.Moves.Length - 1)];
+            SetPrompt(MoveIcon(now), now == ComboMove.Jump ? "跳！" : now == ComboMove.Squat ? "蹲下！" : "舉手！", "");
+            for (int i = 0; i < _comboIcons.Length; i++)
+            {
+                bool used = i < e.Moves.Length;
+                _comboIcons[i].gameObject.SetActive(used);
+                if (!used) continue;
+                _comboIcons[i].sprite = MoveIcon(e.Moves[i]);
+                _comboIcons[i].color = i < e.MovesDone ? Palette.WithAlpha(Palette.Copper, 0.3f)
+                    : i == e.MovesDone ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f);
+                _comboIcons[i].rectTransform.localScale = Vector3.one * (i == e.MovesDone ? 1.15f : 0.9f);
+            }
         }
 
         void OnEventResolved(ActiveEvent e)
@@ -530,8 +575,11 @@ namespace SpaceJump.UI
             }
             if (e.Success)
             {
-                string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪變成星星了！"
+                string word = e.Type == LevelEventType.BlackHoleMonster ? MonsterName(e) + "變成星星了！"
                     : e.Type == LevelEventType.Alien ? "救到朋友了！"
+                    : e.Type == LevelEventType.Sandstorm ? "沙塵暴過去了！"
+                    : e.Type == LevelEventType.RingDive ? "鑽過去了！"
+                    : e.Type == LevelEventType.Combo ? "黑洞鎖打開了！"
                     : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
                 // A meteor shower's points were given rock by rock: it has nothing more to add.
                 string points = e.PointsGained > 0 ? "　<size=70%>+" + e.PointsGained + "</size>" : "";
@@ -539,7 +587,8 @@ namespace SpaceJump.UI
             }
             else
             {
-                string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪睡著飄走了" : "沒關係，再試一次";
+                string word = e.Type == LevelEventType.BlackHoleMonster ? MonsterName(e) + "睡著飄走了"
+                    : e.Type == LevelEventType.Sandstorm ? "被風吹歪了，沒關係" : "沒關係，再試一次";
                 Pop(word, Palette.StoneDark, 76f, 0.9f);
             }
         }
@@ -604,8 +653,16 @@ namespace SpaceJump.UI
             {
                 RectTransform badge = UiKit.AlienBadge(_resultAlien, alien, true, 96f);
                 badge.anchoredPosition = new Vector2(-230f, -8f);
-                string words = _flow.LastAlienIsNew ? "新朋友「" + alien.Name + "」跟你回家了！" : "「" + alien.Name + "」又來找你玩了";
-                TextMeshProUGUI text = UiKit.Label("Text", _resultAlien, words, 40f, Palette.Pencil, TextAlignmentOptions.Left);
+                string words = "「" + alien.Name + "」又來找你玩了";
+                if (_flow.LastAlienIsNew)
+                {
+                    // Every friend new to the picture book is named.
+                    words = "新朋友";
+                    for (int i = 0; i < _flow.LastNewAliens.Count; i++)
+                        if (Rewards.TryGetAlien(_flow.LastNewAliens[i], out Rewards.Alien friend)) words += (i > 0 ? "和" : "") + "「" + friend.Name + "」";
+                    words += "跟你回家了！";
+                }
+                TextMeshProUGUI text = UiKit.Label("Text", _resultAlien, words, _flow.LastNewAliens.Count > 1 ? 32f : 40f, Palette.Pencil, TextAlignmentOptions.Left);
                 UiKit.Place(text.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 0f), new Vector2(620f, 60f));
                 text.rectTransform.pivot = new Vector2(0f, 0.5f);
             }
@@ -757,6 +814,36 @@ namespace SpaceJump.UI
                 {
                     _promptSub.text = "跳中 " + _promptEvent.BeatsHit + " 下";
                 }
+                else if ((_promptEvent.Type == LevelEventType.Sandstorm || _promptEvent.Type == LevelEventType.RingDive) && now >= _promptEvent.WindowStart)
+                {
+                    int left = Mathf.Max(1, Mathf.CeilToInt((float)(_promptEvent.HoldNeeded - _promptEvent.Held)));
+                    _promptSub.text = (_promptEvent.Type == LevelEventType.Sandstorm ? "不要動　再撐 " : "蹲著　再撐 ") + left + " 秒";
+                }
+                else if (_promptEvent.Type == LevelEventType.Combo) ShowComboMove(_promptEvent);
+            }
+
+            // The breather in the middle of the level: nothing to do, and it says so.
+            bool resting = _flow.State == FlowState.Playing && _promptEvent == null && _flow.Level.IsResting(_flow.LevelTime);
+            if (resting)
+            {
+                if (!_restPrompt)
+                {
+                    _restPrompt = true;
+                    _promptPunch = 1f;
+                    _promptRoot.gameObject.SetActive(true);
+                    SetPrompt(_iconStar, "休息一下", "");
+                    _promptText.fontSize = 66f;
+                }
+                int left = Mathf.Max(1, Mathf.CeilToInt((float)(_flow.Level.restAt + _flow.Level.restSeconds - _flow.LevelTime)));
+                _promptSub.text = "深呼吸　" + left + " 秒後繼續";
+                _promptPunch = Mathf.MoveTowards(_promptPunch, 0f, dt * 5f);
+                _promptRoot.localScale = Vector3.one * (1f + 0.02f * Mathf.Sin(Time.unscaledTime * 3f) + 0.3f * _promptPunch);
+            }
+            else if (_restPrompt && _flow.State == FlowState.Playing)
+            {
+                _restPrompt = false;
+                _promptText.fontSize = 76f;
+                if (_promptEvent == null) _promptRoot.gameObject.SetActive(false);
             }
         }
 

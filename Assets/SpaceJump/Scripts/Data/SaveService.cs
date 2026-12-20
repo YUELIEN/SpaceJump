@@ -36,6 +36,8 @@ namespace SpaceJump.Data
     {
         public List<string> badges = new List<string>();
         public List<string> aliens = new List<string>();
+        /// <summary>The monsters that have been jumped down to stars.</summary>
+        public List<string> monsters = new List<string>();
         public int total_stars_earned;
     }
 

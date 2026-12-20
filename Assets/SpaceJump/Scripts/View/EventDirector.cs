@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using SpaceJump.Audio;
+using SpaceJump.Data;
 using SpaceJump.Game;
 using UnityEngine;
 
@@ -23,7 +24,7 @@ namespace SpaceJump.View
         readonly List<LineRenderer> _beatRings = new List<LineRenderer>();
         ActiveEvent _beatGroup;
         readonly AlienActor.Fleet _fleet = new AlienActor.Fleet();
-        int _meteors, _aliens;
+        int _meteors;
         // Which side each lone meteor comes from, in turn: never the same side more than twice running.
         static readonly float[] MeteorSides = { 1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f };
 
@@ -60,6 +61,8 @@ namespace SpaceJump.View
             _runner.EventResolved += OnEventResolved;
             _runner.BeatHit += OnBeatHit;
             _runner.MonsterProgress += OnMonsterProgress;
+            _runner.ComboStep += OnComboStep;
+            _runner.StillBroken += OnStillBroken;
             _runner.JumpCounted += OnJumpCounted;
             _flow.Score.BoostStarted += OnBoostStarted;
         }
@@ -71,8 +74,12 @@ namespace SpaceJump.View
             {
                 case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e, _mecha, MeteorSides[_meteors++ % MeteorSides.Length]); break;
                 case LevelEventType.Satellite: actor = SatelliteActor.Create(_stage, e); break;
-                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha, _aliens++); break;
-                case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e); break;
+                // Each place has its own friends and its own monster.
+                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha, Rewards.AlienOf(_flow.Level.levelId, e.Ordinal)); break;
+                case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e, Rewards.MonsterOf(_flow.Level.levelId, e.Ordinal)); break;
+                case LevelEventType.Sandstorm: actor = SandstormActor.Create(_stage, e); break;
+                case LevelEventType.RingDive: actor = RingDiveActor.Create(_stage, e); break;
+                case LevelEventType.Combo: actor = ComboActor.Create(_stage, e); break;
                 case LevelEventType.BeatGroup:
                     _beatGroup = e;
                     _flow.Audio.SetDrums(true);
@@ -107,7 +114,8 @@ namespace SpaceJump.View
             else
             {
                 _flow.Audio.Play(Sfx.Fail);
-                if (e.Type == LevelEventType.Meteor || e.Type == LevelEventType.Satellite)
+                if (e.Type == LevelEventType.Meteor || e.Type == LevelEventType.Satellite
+                    || e.Type == LevelEventType.Sandstorm || e.Type == LevelEventType.RingDive)
                 {
                     _astronaut.Bump();
                     _mecha.Bump();
@@ -134,6 +142,18 @@ namespace SpaceJump.View
         void OnMonsterProgress(ActiveEvent e)
         {
             if (_actors.TryGetValue(e, out EventActor actor)) Build.Burst(actor.transform.position, Palette.Copper, 6, 1.5f, 0.08f);
+        }
+
+        void OnComboStep(ActiveEvent e)
+        {
+            _flow.Audio.Play(Sfx.BeatHit);
+            if (_actors.TryGetValue(e, out EventActor actor) && actor is ComboActor combo) combo.Step();
+        }
+
+        void OnStillBroken(ActiveEvent e)
+        {
+            _flow.Audio.Play(Sfx.Tick);
+            if (_actors.TryGetValue(e, out EventActor actor) && actor is SandstormActor storm) storm.Broken();
         }
 
         void OnJumpCounted(int points)
@@ -168,6 +188,21 @@ namespace SpaceJump.View
                 }
             }
             UpdateBeatRings(now);
+            UpdateRest(now);
+        }
+
+        float _nextStar;
+        int _stars;
+
+        // In the breather there is nothing to do: coloured shooting stars go by to be watched.
+        void UpdateRest(double now)
+        {
+            if (_flow.State != FlowState.Playing || !_flow.Level.IsResting(now)) return;
+            _nextStar -= Time.deltaTime;
+            if (_nextStar > 0f) return;
+            _nextStar = Random.Range(0.3f, 0.6f);
+            Color[] colours = { Palette.LemonDark, Palette.MintDark, Palette.RoseDark, Palette.LilacDark, Palette.Copper };
+            ShootingStar.Launch(_stage, colours[_stars++ % colours.Length]);
         }
 
         // One ring per upcoming beat, closing in on the astronaut's feet and arriving on the beat.
@@ -685,12 +720,6 @@ namespace SpaceJump.View
         const float Outside = 2.1f;            // its size while it waits to be waved in
         const float InRing = 1.8f;             // and in the ring
         const float JoinTime = 1.4f;
-        static readonly (Color body, Color belly)[] Colours =
-        {
-            (Palette.Copper, Palette.CopperDark), (Palette.Mint, Palette.MintDark),
-            (Palette.Rose, Palette.RoseDark), (Palette.Lemon, Palette.LemonDark), (Palette.Lilac, Palette.LilacDark),
-        };
-
         Transform _arm;
         Transform _saucer;
         MechaView _mecha;
@@ -700,20 +729,52 @@ namespace SpaceJump.View
         Vector3 _centre, _joinFrom;
         Color _colour;
 
-        public static AlienActor Create(Transform stage, ActiveEvent e, MechaView mecha, int number)
+        public static AlienActor Create(Transform stage, ActiveEvent e, MechaView mecha, Rewards.Alien friend)
         {
             AlienActor a = Make<AlienActor>(stage, "Alien", e);
             a._mecha = mecha;
             a.transform.localPosition = StageView.AlienGate;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
-            (Color body, Color belly) = Colours[number % Colours.Length];
+            Color body = friend.Color;
+            Color belly = Color.Lerp(body, Palette.Pencil, 0.35f);
             a._colour = body;
             Paint(Build.Part(PrimitiveType.Sphere, "Body", a.transform, "Copper", Vector3.zero, new Vector3(0.46f, 0.42f, 0.44f)), body);
             Paint(Build.Part(PrimitiveType.Sphere, "Belly", a.transform, "CopperDark", new Vector3(0f, -0.07f, 0.08f), new Vector3(0.34f, 0.26f, 0.32f)), belly);
-            Build.Part(PrimitiveType.Sphere, "EyeL", a.transform, "Glow", new Vector3(-0.09f, 0.06f, 0.19f), new Vector3(0.12f, 0.15f, 0.06f));
-            Build.Part(PrimitiveType.Sphere, "EyeR", a.transform, "Glow", new Vector3(0.09f, 0.06f, 0.19f), new Vector3(0.12f, 0.15f, 0.06f));
-            Paint(Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.27f, 0f), new Vector3(0.03f, 0.08f, 0.03f)), belly);
-            Build.Part(PrimitiveType.Sphere, "StalkTip", a.transform, "Glow", new Vector3(0f, 0.37f, 0f), Vector3.one * 0.09f);
+            // One, two or three eyes, as in the picture book.
+            int eyes = Mathf.Clamp(friend.Eyes, 1, 3);
+            float eyeSize = eyes == 3 ? 0.8f : eyes == 1 ? 1.35f : 1f;
+            for (int i = 0; i < eyes; i++)
+            {
+                float x = (i - (eyes - 1) * 0.5f) * (eyes == 3 ? 0.13f : 0.18f);
+                float z = 0.2f - Mathf.Abs(x) * 0.12f;
+                Build.Part(PrimitiveType.Sphere, "Eye" + i, a.transform, "Glow", new Vector3(x, 0.06f, z), new Vector3(0.12f, 0.15f, 0.06f) * eyeSize);
+                Build.Part(PrimitiveType.Sphere, "Pupil" + i, a.transform, "Pencil", new Vector3(x, 0.05f, z + 0.025f * eyeSize), new Vector3(0.05f, 0.07f, 0.03f) * eyeSize);
+            }
+            // What the friends of this place wear on their heads.
+            switch (friend.Look)
+            {
+                case Rewards.Look.Horns:
+                    foreach (float side in new[] { -1f, 1f })
+                        Paint(Build.Part(PrimitiveType.Capsule, "Horn", a.transform, "CopperDark", new Vector3(0.13f * side, 0.25f, 0f), new Vector3(0.07f, 0.1f, 0.07f), new Vector3(0f, 0f, -28f * side)), belly);
+                    break;
+                case Rewards.Look.Ring:
+                {
+                    LineRenderer ring = Build.Ring("Ring", a.transform, "GlowFx", 0.36f, 0.05f, 32);
+                    ring.transform.localPosition = new Vector3(0f, 0.04f, 0f);
+                    ring.transform.localEulerAngles = new Vector3(18f, 0f, 10f);
+                    ring.startColor = ring.endColor = Palette.LemonDark;
+                    break;
+                }
+                case Rewards.Look.Star:
+                    Paint(Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.25f, 0f), new Vector3(0.03f, 0.06f, 0.03f)), belly);
+                    foreach (float turn in new[] { 0f, 45f, 90f, 135f })
+                        Paint(Build.Part(PrimitiveType.Cube, "Ray", a.transform, "Copper", new Vector3(0f, 0.38f, 0f), new Vector3(0.22f, 0.05f, 0.05f), new Vector3(0f, 0f, turn)), Palette.Lemon);
+                    break;
+                default:
+                    Paint(Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.27f, 0f), new Vector3(0.03f, 0.08f, 0.03f)), belly);
+                    Build.Part(PrimitiveType.Sphere, "StalkTip", a.transform, "Glow", new Vector3(0f, 0.37f, 0f), Vector3.one * 0.09f);
+                    break;
+            }
             a._saucer = Build.Model("Ufo", a.transform, new Vector3(0f, -0.26f, 0f), 0.82f);
             a._arm = Build.Group("Arm", a.transform, new Vector3(0.2f, 0.02f, 0f));
             Paint(Build.Part(PrimitiveType.Capsule, "ArmMesh", a._arm, "Copper", new Vector3(0.1f, 0.08f, 0f), new Vector3(0.08f, 0.12f, 0.08f), new Vector3(0f, 0f, -50f)), body);
@@ -824,38 +885,113 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// The black hole monster: a mirror ball with copper rings and big eyes. It is funny, not scary:
-    /// every jump shrinks it, and at the end it turns into stars or yawns and drifts off.
+    /// The monster at the end of a place: a ball with big eyes and something of that place about
+    /// it. The Moon's is a cratered yellow moon with pebbles circling it, Mars's is rust with horns in a
+    /// swirl of dust, Saturn's is ice with rings, and the black hole's is a mirror ball in a disc
+    /// of light, whose king wears a crown. They are funny, not scary: every jump shrinks them,
+    /// and at the end they turn into stars or yawn and drift off.
     /// </summary>
     public sealed class MonsterActor : EventActor
     {
-        const float Big = 2.1f;   // next to the mecha, not the pilot
+        float _big = 2.1f;   // next to the mecha, not the pilot
         Transform _rings;
         Transform _disc;
 
-        public static MonsterActor Create(Transform stage, ActiveEvent e)
+        public static MonsterActor Create(Transform stage, ActiveEvent e, Rewards.Monster kind)
         {
-            MonsterActor a = Make<MonsterActor>(stage, "BlackHoleMonster", e);
+            MonsterActor a = Make<MonsterActor>(stage, kind.Id, e);
             a.transform.localPosition = StageView.MonsterSpot;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
-            Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "Chrome", Vector3.zero, Vector3.one * 1.5f);
+            a._rings = Build.Group("Rings", a.transform);
+            Transform ball;
+            switch (kind.Id)
+            {
+                case "monster_moon":
+                    // Yellow like the moon in a picture book, so that it stands out from the grey Moon behind it.
+                    ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "MoonRock", Vector3.zero, Vector3.one * 1.5f);
+                    Build.SetColor(ball.GetComponent<Renderer>(), kind.Color);
+                    foreach (Vector3 at in new[] { new Vector3(-0.5f, 0.42f, 0.36f), new Vector3(0.52f, -0.2f, 0.48f), new Vector3(0.1f, 0.68f, 0.26f), new Vector3(-0.34f, -0.5f, 0.42f), new Vector3(0.56f, 0.4f, 0.26f) })
+                    {
+                        Transform crater = Build.Part(PrimitiveType.Sphere, "Crater", a.transform, "MoonDark", at, new Vector3(0.3f, 0.3f, 0.1f));
+                        crater.localRotation = Quaternion.LookRotation(at.normalized);
+                        Build.SetColor(crater.GetComponent<Renderer>(), Palette.LemonDark);
+                    }
+                    // Pebbles circling it, like little moons of its own.
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float angle = i * 120f * Mathf.Deg2Rad;
+                        Build.Model("MeteorB", a._rings, new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 1.15f, 0.3f, new Vector3(i * 70f, i * 40f, 0f));
+                    }
+                    a._rings.localEulerAngles = new Vector3(14f, 0f, 10f);
+                    break;
+
+                case "monster_mars":
+                    ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "MeteorRock", Vector3.zero, Vector3.one * 1.5f);
+                    Build.SetColor(ball.GetComponent<Renderer>(), Palette.Rust);
+                    foreach (float side in new[] { -1f, 1f })
+                        Build.Part(PrimitiveType.Capsule, "Horn", a.transform, "CopperDark", new Vector3(0.4f * side, 0.74f, 0.05f), new Vector3(0.2f, 0.3f, 0.2f), new Vector3(0f, 0f, -26f * side));
+                    // A swirl of dust round its middle.
+                    for (int i = 0; i < 3; i++)
+                    {
+                        LineRenderer swirl = Build.Ring("Swirl" + i, a._rings, "GlowFx", 0.95f + 0.16f * i, 0.09f);
+                        swirl.transform.localEulerAngles = new Vector3(8f * i - 8f, 0f, 6f * i);
+                        swirl.transform.localPosition = new Vector3(0f, -0.25f + 0.18f * i, 0f);
+                        swirl.startColor = swirl.endColor = Palette.WithAlpha(i == 1 ? Palette.Copper : Palette.Rust, 0.85f);
+                    }
+                    break;
+
+                case "monster_saturn":
+                    ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "Suit", Vector3.zero, Vector3.one * 1.5f);
+                    Build.SetColor(ball.GetComponent<Renderer>(), Palette.Mint);
+                    Color[] bands = { Palette.LemonDark, Palette.MintDark, Palette.LemonDark };
+                    for (int i = 0; i < bands.Length; i++)
+                    {
+                        LineRenderer ring = Build.Ring("Ring" + i, a._rings, "GlowFx", 1.08f + 0.15f * i, 0.11f);
+                        ring.startColor = ring.endColor = bands[i];
+                    }
+                    a._rings.localEulerAngles = new Vector3(20f, 0f, 9f);
+                    // A crown of ice.
+                    foreach (float x in new[] { -0.2f, 0f, 0.2f })
+                        Build.Part(PrimitiveType.Cube, "Ice", a.transform, "Glow", new Vector3(x, 0.78f - Mathf.Abs(x) * 0.3f, 0f), Vector3.one * (x == 0f ? 0.24f : 0.17f), new Vector3(45f, 0f, 45f));
+                    break;
+
+                default:
+                {
+                    ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "Chrome", Vector3.zero, Vector3.one * 1.5f);
+                    // The swirl of dust and light a black hole pulls round itself.
+                    Transform tilt = Build.Group("DiscTilt", a.transform);
+                    tilt.localEulerAngles = new Vector3(-24f, 0f, 14f);
+                    a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.75f);
+                    foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    LineRenderer r1 = Build.Ring("RingA", a._rings, "CopperLine", 1.05f, 0.07f);
+                    r1.transform.localEulerAngles = new Vector3(18f, 0f, 8f);
+                    LineRenderer r2 = Build.Ring("RingB", a._rings, "CopperLine", 1.2f, 0.07f);
+                    r2.transform.localEulerAngles = new Vector3(-12f, 0f, -16f);
+                    if (kind.Id == "monster_king")
+                    {
+                        // The king is bigger, and wears a crown.
+                        a._big = 2.6f;
+                        Transform band = Build.Part(PrimitiveType.Cylinder, "CrownBand", a.transform, "Copper", new Vector3(0f, 0.72f, 0f), new Vector3(0.66f, 0.06f, 0.66f));
+                        Build.SetColor(band.GetComponent<Renderer>(), Palette.Lemon);
+                        for (int i = 0; i < 5; i++)
+                        {
+                            float angle = i * 72f * Mathf.Deg2Rad;
+                            Vector3 at = new Vector3(Mathf.Sin(angle) * 0.29f, 0.88f, Mathf.Cos(angle) * 0.29f);
+                            Transform point = Build.Part(PrimitiveType.Capsule, "CrownPoint", a.transform, "Copper", at, new Vector3(0.11f, 0.15f, 0.11f));
+                            Build.SetColor(point.GetComponent<Renderer>(), Palette.Lemon);
+                            Build.Part(PrimitiveType.Sphere, "CrownJewel", a.transform, "Glow", at + Vector3.up * 0.16f, Vector3.one * 0.09f);
+                        }
+                    }
+                    break;
+                }
+            }
             foreach (float side in new[] { -1f, 1f })
             {
                 Build.Part(PrimitiveType.Sphere, "Eye", a.transform, "Glow", new Vector3(0.26f * side, 0.14f, 0.66f), new Vector3(0.36f, 0.42f, 0.14f));
                 Build.Part(PrimitiveType.Sphere, "Pupil", a.transform, "Pencil", new Vector3(0.24f * side, 0.1f, 0.73f), new Vector3(0.15f, 0.18f, 0.06f));
             }
             Build.Part(PrimitiveType.Sphere, "Mouth", a.transform, "Pencil", new Vector3(0f, -0.2f, 0.7f), new Vector3(0.2f, 0.09f, 0.08f));
-            // The swirl of dust and light a black hole pulls round itself.
-            Transform tilt = Build.Group("DiscTilt", a.transform);
-            tilt.localEulerAngles = new Vector3(-24f, 0f, 14f);
-            a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.75f);
-            foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            a._rings = Build.Group("Rings", a.transform);
-            LineRenderer r1 = Build.Ring("RingA", a._rings, "CopperLine", 1.05f, 0.07f);
-            r1.transform.localEulerAngles = new Vector3(18f, 0f, 8f);
-            LineRenderer r2 = Build.Ring("RingB", a._rings, "CopperLine", 1.2f, 0.07f);
-            r2.transform.localEulerAngles = new Vector3(-12f, 0f, -16f);
             return a;
         }
 
@@ -868,26 +1004,26 @@ namespace SpaceJump.View
             float size = Mathf.Lerp(1f, 0.28f, progress) * appear;
             float bob = Mathf.Sin((float)now * 2.2f) * 0.12f;
             _rings.Rotate(0f, 80f * Time.deltaTime, 0f, Space.Self);
-            _disc.Rotate(0f, -150f * Time.deltaTime, 0f, Space.Self);
+            if (_disc != null) _disc.Rotate(0f, -150f * Time.deltaTime, 0f, Space.Self);
 
             if (!Resolved)
             {
                 transform.localPosition = StageView.MonsterSpot + Vector3.up * bob;
-                transform.localScale = Vector3.one * size * Big;
+                transform.localScale = Vector3.one * size * _big;
                 return;
             }
 
             float t = (float)(now - ResolvedAt);
             if (Success)
             {
-                transform.localScale = Vector3.one * Mathf.Max(0f, size * Big * (1f - t * 3f));
+                transform.localScale = Vector3.one * Mathf.Max(0f, size * _big * (1f - t * 3f));
                 if (t < Time.deltaTime * 1.5f) Build.Burst(transform.position, Palette.Glow, 60, 5f, 0.18f);
             }
             else
             {
                 // A big yawn, then it drifts away.
                 float yawn = 1f + Mathf.Sin(Mathf.Clamp01(t / 0.6f) * Mathf.PI) * 0.15f;
-                transform.localScale = Vector3.one * size * Big * yawn * Mathf.Clamp01(1.6f - t * 0.8f);
+                transform.localScale = Vector3.one * size * _big * yawn * Mathf.Clamp01(1.6f - t * 0.8f);
                 transform.localPosition = ResolvedPos + (SpaceView.Across * 2.4f + Vector3.up * 1.6f) * Mathf.Max(0f, t - 0.6f);
             }
         }

@@ -11,7 +11,16 @@ namespace SpaceJump.Game
         Alien,
         BeatGroup,
         BlackHoleMonster,
+        /// <summary>Mars: a dust storm. Stand still until it has blown past.</summary>
+        Sandstorm,
+        /// <summary>Saturn: a stretch of the ring to get under. Stay down in a squat.</summary>
+        RingDive,
+        /// <summary>The black hole: a lock that opens to three moves done in the order shown.</summary>
+        Combo,
     }
+
+    /// <summary>One move of a combo. The numbers are the digits a level writes its combos with.</summary>
+    public enum ComboMove { Jump = 1, Squat = 2, Hand = 3 }
 
     [Serializable]
     public struct LevelEventDef
@@ -19,7 +28,7 @@ namespace SpaceJump.Game
         [Tooltip("Seconds from the end of the countdown.")]
         public float time;
         public LevelEventType type;
-        [Tooltip("For the black hole monster: how many jumps it takes. 0 uses the rules' number.")]
+        [Tooltip("For a monster: how many jumps it takes (0 uses the rules' number). For a combo: its moves as digits, 1 jump, 2 squat, 3 hand (0 is 123).")]
         public int amount;
 
         public LevelEventDef(float time, LevelEventType type, int amount = 0)
@@ -58,7 +67,30 @@ namespace SpaceJump.Game
         public string levelId = "moon";
         public float duration = 240f;
         public float bpm = 110f;
+        [Tooltip("When the breather in the middle starts: a stretch with nothing to do. Negative for none.")]
+        public float restAt = -1f;
+        public float restSeconds = 10f;
         public List<LevelEventDef> events = new List<LevelEventDef>();
+
+        /// <summary>True during the breather: nothing comes, and nobody has to jump.</summary>
+        public bool IsResting(double levelTime)
+        {
+            return restAt >= 0f && levelTime >= restAt && levelTime < restAt + restSeconds;
+        }
+
+        /// <summary>The moves of a combo written as digits (123: jump, squat, hand).</summary>
+        public static ComboMove[] MovesOf(int digits)
+        {
+            if (digits <= 0) digits = 123;
+            var moves = new List<ComboMove>();
+            for (; digits > 0; digits /= 10)
+            {
+                int d = digits % 10;
+                if (d >= 1 && d <= 3) moves.Insert(0, (ComboMove)d);
+            }
+            if (moves.Count == 0) moves.Add(ComboMove.Jump);
+            return moves.ToArray();
+        }
 
         public double BeatInterval => 60.0 / Math.Max(1f, bpm);
         public LevelInfo Info => InfoOf(levelId);
@@ -66,7 +98,8 @@ namespace SpaceJump.Game
         /// <summary>
         /// Every level, in the order they open: each one is unlocked by finishing the one before.
         /// The music gets a little faster each time, always inside the 100 to 130 jumps a minute
-        /// that primary-school children skip at.
+        /// that primary-school children skip at. A level is about two and a half minutes, with a
+        /// breather in the middle, and each of the later three has one thing only it has.
         /// </summary>
         public static readonly LevelInfo[] Catalogue =
         {
@@ -115,95 +148,89 @@ namespace SpaceJump.Game
         static LevelEventDef A(float t) { return new LevelEventDef(t, LevelEventType.Alien); }
         static LevelEventDef B(float t) { return new LevelEventDef(t, LevelEventType.BeatGroup); }
         static LevelEventDef K(float t, int jumps) { return new LevelEventDef(t, LevelEventType.BlackHoleMonster, jumps); }
+        static LevelEventDef D(float t) { return new LevelEventDef(t, LevelEventType.Sandstorm); }
+        static LevelEventDef R(float t) { return new LevelEventDef(t, LevelEventType.RingDive); }
+        static LevelEventDef C(float t, int moves) { return new LevelEventDef(t, LevelEventType.Combo, moves); }
 
-        static LevelDefinition Make(string id, float bpm, float duration, params LevelEventDef[] events)
+        static LevelDefinition Make(string id, float bpm, float duration, float restAt, params LevelEventDef[] events)
         {
             var level = CreateInstance<LevelDefinition>();
             level.name = "Level_" + id;
             level.levelId = id;
             level.bpm = bpm;
             level.duration = duration;
+            level.restAt = restAt;
             level.events = new List<LevelEventDef>(events);
             return level;
         }
 
-        /// <summary>The Moon: 20 events, slow to fast, about 4 minutes. The first trip, and the gentlest.</summary>
+        /// <summary>The Moon: the first trip and the gentlest. Only the three basic moves, the beat and a monster.</summary>
         public static LevelDefinition CreateMoon()
         {
-            return Make("moon", 110f, 240f,
-                // 1 Lift-off 0:00-0:20: free jumping only.
-                // 2 Meteor belt 0:20-1:00
-                M(22f), M(31f), M(40f), M(49f),
-                // 3 Satellite orbit 1:00-1:40
-                S(62f), M(69f), S(76f), M(83f), S(90f),
-                // 4 Distress call 1:40-1:55 (a breather)
-                A(102f),
-                // 5 Meteor showers to the beat 1:55-2:35
-                B(117f), B(136f),
-                // 6 Mixed 2:35-3:15
-                M(157f), S(163f), M(169f), A(175f), S(181f), M(187f),
-                // 7 A breather 3:15-3:25
-                A(196f),
-                // 8 Black hole monster 3:25-3:45, then the landing
-                K(205f, 30));
+            return Make("moon", 110f, 155f, 76f,
+                // Lift-off: free jumping only, then the first meteors
+                M(14f), M(21f), M(28f),
+                // Satellites
+                S(36f), M(42f), S(48f),
+                A(55f),
+                // A meteor shower to the beat, then the breather
+                B(63f),
+                M(90f), S(96f), M(102f),
+                B(108f),
+                A(122f),
+                // The Moon monster, then the landing
+                K(128f, 30));
         }
 
-        /// <summary>Mars: a storm of rocks. Meteors come thicker; 25 events.</summary>
+        /// <summary>Mars: the most meteors, and its dust storms: stand still until they pass.</summary>
         public static LevelDefinition CreateMars()
         {
-            return Make("mars", 116f, 235f,
-                // 1 Lift-off, then straight into the rock storm
-                M(18f), M(25f), M(31f), M(37f), M(43f), M(49f),
-                // 2 Satellites between the rocks
-                S(60f), M(66f), S(72f), M(78f), S(84f), M(89f),
-                // 3 A breather
-                A(98f),
-                // 4 Two showers to the beat
-                B(110f), B(126f),
-                // 5 Mixed, quicker
-                M(144f), S(150f), M(155f), A(161f), S(168f), M(173f), M(178f), S(184f),
-                // 6 A breather, then the monster
-                A(192f),
-                K(200f, 32));
+            return Make("mars", 116f, 155f, 79f,
+                M(12f), M(18f), M(24f), M(29f),
+                D(35f),
+                S(46f), M(51f), S(56f),
+                A(61f),
+                B(67f),
+                M(92f), M(97f), S(102f),
+                D(107f),
+                M(118f), A(123f),
+                K(128f, 32));
         }
 
-        /// <summary>Saturn's rings: the rocks of the ring come round in time with the music. Four showers; 24 events.</summary>
+        /// <summary>Saturn's rings: three showers to the beat, and stretches of ring to squat under.</summary>
         public static LevelDefinition CreateSaturn()
         {
-            return Make("saturn", 122f, 237f,
-                M(16f), M(22f), S(28f),
-                B(36f),
-                A(52f),
-                M(60f), M(65f), M(70f), S(76f), S(82f),
-                B(90f),
-                A(106f),
-                M(114f), S(119f), M(124f), S(129f),
-                B(137f),
-                M(153f), M(158f), A(164f),
-                B(172f),
-                S(188f), A(194f),
-                K(202f, 34));
+            return Make("saturn", 122f, 157f, 78f,
+                M(10f), S(16f),
+                B(22f),
+                R(35f),
+                A(46f),
+                M(51f), M(56f), S(61f),
+                B(66f),
+                R(91f),
+                M(102f), A(107f),
+                B(112f),
+                S(125f),
+                K(130f, 34));
         }
 
-        /// <summary>The black hole: the fastest, with a monster halfway and its king at the end; then home. 27 events.</summary>
+        /// <summary>The black hole: the fastest, with locks that open to moves done in order, a monster halfway and its king at the end; then home.</summary>
         public static LevelDefinition CreateBlackHole()
         {
-            return Make("blackhole", 128f, 238f,
-                M(14f), M(19f), M(24f), M(29f), S(34f), S(39f),
-                A(45f),
-                B(54f),
-                M(68f), S(73f), M(78f), S(83f),
-                // The first monster, halfway
-                K(90f, 30),
-                A(114f),
-                B(122f),
-                M(136f), M(140f), M(144f), S(149f), S(154f),
-                A(160f),
-                B(168f),
-                M(182f), S(186f), M(191f),
-                A(195f),
+            return Make("blackhole", 128f, 158f, 70f,
+                M(10f), S(15f),
+                C(20f, 123),
+                A(31f),
+                B(36f),
+                // The first monster, halfway; then the breather
+                K(48f, 30),
+                C(83f, 213),
+                M(94f), S(99f),
+                B(104f),
+                C(116f, 312),
+                A(127f),
                 // The king
-                K(203f, 36));
+                K(132f, 36));
         }
     }
 }
