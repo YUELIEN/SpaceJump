@@ -14,6 +14,7 @@ namespace SpaceJump
     {
         Home,
         Calibrating,
+        Tutorial,
         Countdown,
         Playing,
         Paused,
@@ -31,8 +32,13 @@ namespace SpaceJump
         const float CountdownSeconds = 3f;
         const float MinBrightness = 0.12f;
 
+        const float TutorialReplaySeconds = 15f;
+        public const int TutorialSteps = 3;
+
         // Set before a scene reload so the new scene goes straight into a run ("play again").
         static bool s_startOnLoad;
+        /// <summary>Set before a scene reload so the home screen opens on the planet list.</summary>
+        public static bool OpenPlanetsOnLoad;
 
         public FlowState State { get; private set; } = FlowState.Home;
         public PauseReason PauseReason { get; private set; }
@@ -41,6 +47,8 @@ namespace SpaceJump
         public event Action<int> CountdownTick;
         /// <summary>A new run was created: subscribe to Runner and Score now.</summary>
         public event Action RunCreated;
+        /// <summary>The tutorial moved to a step (0 jump, 1 squat, 2 hand), or is showing it again.</summary>
+        public event Action<int> TutorialPrompt;
 
         public MotionDetector Detector { get; private set; }
         public MotionConfig MotionConfig { get; private set; }
@@ -59,6 +67,10 @@ namespace SpaceJump
         public float CountdownRemaining { get; private set; }
         public int LastStars { get; private set; }
         public bool LastRunNewBadge { get; private set; }
+        /// <summary>The alien friend this run gave, or null.</summary>
+        public string LastAlienDrop { get; private set; }
+        public bool LastAlienIsNew { get; private set; }
+        public int TutorialStep { get; private set; }
 
         // IMotionState
         public bool IsSquatting => Detector != null && Detector.IsSquatting;
@@ -69,6 +81,9 @@ namespace SpaceJump
         double _levelStartDsp;
         double _frozenLevelTime;
         int _lastCountdownNumber;
+        bool _tutorialPending;
+        float _tutorialTimer;
+        int _aliensRescued;
         bool _resumeAfterCountdown;
 
         public void Init(IPoseSource source, MotionConfig motionConfig, LevelDefinition level, GameRules rules, AudioDirector audio)
@@ -132,7 +147,12 @@ namespace SpaceJump
             Score = new ScoreKeeper(Rules);
             Runner = new LevelRunner(Level, Rules, Score, this);
             Runner.Finished += OnLevelFinished;
+            Runner.EventResolved += e => { if (e.Type == LevelEventType.Alien && e.Success) _aliensRescued++; };
+            _aliensRescued = 0;
             _frozenLevelTime = 0;
+            // The first time, the three moves are taught before the level starts.
+            _tutorialPending = !Save.Level("tutorial").completed;
+            TutorialStep = 0;
             RunCreated?.Invoke();
             Detector.Reset();
             Detector.BeginCalibration(MotionConfig.calibHoldSeconds);
@@ -142,7 +162,8 @@ namespace SpaceJump
         /// <summary>Pause from the keyboard. Tracking loss pauses by itself.</summary>
         public void Pause()
         {
-            if (State != FlowState.Playing && State != FlowState.Countdown && State != FlowState.Calibrating) return;
+            if (State != FlowState.Playing && State != FlowState.Countdown && State != FlowState.Calibrating
+                && State != FlowState.Tutorial) return;
             if (Runner == null) return;
             EnterPause(PauseReason.Manual);
         }
@@ -163,10 +184,24 @@ namespace SpaceJump
             Reload();
         }
 
-        public void GoHome()
+        public void GoHome(bool openPlanets = false)
         {
             s_startOnLoad = false;
+            OpenPlanetsOnLoad = openPlanets;
             Reload();
+        }
+
+        /// <summary>Leave the tutorial and go straight to the level (a button for the grown-up).</summary>
+        public void SkipTutorial()
+        {
+            if (State != FlowState.Tutorial) return;
+            FinishTutorial();
+        }
+
+        public void ClearSave()
+        {
+            SaveService.Delete();
+            GoHome();
         }
 
         void Reload()
@@ -205,8 +240,7 @@ namespace SpaceJump
                 }
                 if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (State == FlowState.Home) StartRun();
-                    else if (State == FlowState.Result) Restart();
+                    if (State == FlowState.Result) Restart();
                     else if (State == FlowState.Paused && PauseReason == PauseReason.Manual) Resume();
                 }
             }
@@ -216,10 +250,51 @@ namespace SpaceJump
                 case FlowState.Countdown:
                     UpdateCountdown();
                     break;
+                case FlowState.Tutorial:
+                    // Nobody did the move for a while: show it again.
+                    _tutorialTimer += Time.unscaledDeltaTime;
+                    if (_tutorialTimer >= TutorialReplaySeconds)
+                    {
+                        _tutorialTimer = 0f;
+                        Audio.Play(Sfx.Tick);
+                        TutorialPrompt?.Invoke(TutorialStep);
+                    }
+                    break;
                 case FlowState.Playing:
                     Runner.Tick(LevelTime);
                     break;
             }
+        }
+
+        void EnterTutorial()
+        {
+            _tutorialTimer = 0f;
+            PauseReason = PauseReason.None;
+            Set(FlowState.Tutorial);
+            TutorialPrompt?.Invoke(TutorialStep);
+        }
+
+        // Each step needs the move done once: jump, squat and stand up, raise a hand.
+        void OnTutorialMotion(MotionType type)
+        {
+            bool done = (TutorialStep == 0 && type == MotionType.JumpLand)
+                || (TutorialStep == 1 && type == MotionType.SquatDone)
+                || (TutorialStep == 2 && type == MotionType.HandRaise);
+            if (!done) return;
+            Audio.Play(Sfx.Success);
+            TutorialStep++;
+            _tutorialTimer = 0f;
+            if (TutorialStep >= TutorialSteps) FinishTutorial();
+            else TutorialPrompt?.Invoke(TutorialStep);
+        }
+
+        void FinishTutorial()
+        {
+            _tutorialPending = false;
+            TutorialStep = TutorialSteps;
+            Save.Level("tutorial").completed = true;
+            SaveService.Save(Save);
+            BeginCountdown();
         }
 
         void BeginCountdown()
@@ -257,11 +332,15 @@ namespace SpaceJump
             {
                 case MotionType.Calibrated:
                 case MotionType.TrackingRecovered:
-                    if (State == FlowState.Calibrating) BeginCountdown();
+                    if (State == FlowState.Calibrating)
+                    {
+                        if (_tutorialPending) EnterTutorial();
+                        else BeginCountdown();
+                    }
                     break;
 
                 case MotionType.TrackingLost:
-                    if (State == FlowState.Playing || State == FlowState.Countdown)
+                    if (State == FlowState.Playing || State == FlowState.Countdown || State == FlowState.Tutorial)
                     {
                         // Freeze the level and ask the player to step back in and stand still.
                         // No button needed: standing still again continues the run.
@@ -275,6 +354,7 @@ namespace SpaceJump
 
                 default:
                     if (State == FlowState.Playing) Runner.OnMotion(e.Type, LevelTime);
+                    else if (State == FlowState.Tutorial) OnTutorialMotion(e.Type);
                     break;
             }
         }
@@ -296,6 +376,23 @@ namespace SpaceJump
             {
                 Save.collection.badges.Add(Level.levelId);
                 LastRunNewBadge = true;
+            }
+
+            // Rescuing an alien during the run brings one friend home; new ones come first.
+            LastAlienDrop = null;
+            LastAlienIsNew = false;
+            if (_aliensRescued > 0)
+            {
+                foreach (Rewards.Alien alien in Rewards.Aliens)
+                {
+                    if (Save.collection.aliens.Contains(alien.Id)) continue;
+                    LastAlienDrop = alien.Id;
+                    LastAlienIsNew = true;
+                    Save.collection.aliens.Add(alien.Id);
+                    break;
+                }
+                if (LastAlienDrop == null)
+                    LastAlienDrop = Rewards.Aliens[UnityEngine.Random.Range(0, Rewards.Aliens.Length)].Id;
             }
             SaveService.Save(Save);
 

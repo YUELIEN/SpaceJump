@@ -1,0 +1,438 @@
+using System;
+using System.Collections.Generic;
+using SpaceJump.Audio;
+using SpaceJump.Data;
+using SpaceJump.Pose;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SpaceJump.UI
+{
+    /// <summary>
+    /// The screens reached from the home screen: planet list, how to place the camera,
+    /// costume, alien collection and settings. A grown-up works these with the mouse.
+    /// </summary>
+    public sealed class Menus : MonoBehaviour
+    {
+        public enum Screen { None, Planets, Placement, Costume, Collection, Settings }
+
+        public Screen Current { get; private set; }
+        /// <summary>Raised when a screen opens or closes.</summary>
+        public event Action Changed;
+
+        GameFlow _flow;
+        GameBootstrap _boot;
+        readonly Dictionary<Screen, GameObject> _panels = new Dictionary<Screen, GameObject>();
+
+        // Parts that change with the save.
+        RectTransform _costumeRoot, _collectionRoot, _planetRoot;
+        TextMeshProUGUI _volumeText, _inputText, _cameraText, _clearText;
+        GameObject _nextCameraButton;
+        bool _clearArmed;
+
+        public static Menus Create(Transform canvas, GameFlow flow, GameBootstrap boot)
+        {
+            RectTransform root = UiKit.Rect("Menus", canvas);
+            UiKit.Stretch(root);
+            var menus = root.gameObject.AddComponent<Menus>();
+            menus._flow = flow;
+            menus._boot = boot;
+            menus.BuildPlanets();
+            menus.BuildPlacement();
+            menus.BuildCostume();
+            menus.BuildCollection();
+            menus.BuildSettings();
+            menus.Show(Screen.None);
+            return menus;
+        }
+
+        public void Show(Screen screen)
+        {
+            Current = screen;
+            foreach (KeyValuePair<Screen, GameObject> p in _panels) p.Value.SetActive(p.Key == screen);
+            _boot.SetCloseUp(screen == Screen.Costume);
+            _clearArmed = false;
+            switch (screen)
+            {
+                case Screen.Planets: FillPlanets(); break;
+                case Screen.Costume: FillCostume(); break;
+                case Screen.Collection: FillCollection(); break;
+                case Screen.Settings: RefreshSettings(); break;
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>The moon was chosen: show how to place the camera first when the camera is in use.</summary>
+        public void ChooseMoon()
+        {
+            if (_boot.UsingCamera && Current != Screen.Placement) Show(Screen.Placement);
+            else StartLevel();
+        }
+
+        void StartLevel()
+        {
+            Show(Screen.None);
+            _flow.StartRun();
+        }
+
+        // ── Shared parts ─────────────────────────────────────────────────
+
+        Transform Panel(Screen screen, string title, bool scrim = true)
+        {
+            RectTransform rt = UiKit.Rect(screen.ToString(), transform);
+            UiKit.Stretch(rt);
+            _panels[screen] = rt.gameObject;
+            if (scrim)
+            {
+                Image bg = UiKit.Box("Scrim", rt, Palette.WithAlpha(Palette.Paper, 0.93f));
+                UiKit.Stretch(bg.rectTransform);
+                bg.raycastTarget = true;
+            }
+            TextMeshProUGUI label = UiKit.Label("Title", rt, title, 84f, Palette.Copper);
+            UiKit.Place(label.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1200f, 110f));
+            Button back = UiKit.TextButton("Back", rt, "返回", () => Show(Screen.None), false);
+            UiKit.Place((RectTransform)back.transform, new Vector2(0f, 0f), new Vector2(50f, 50f), new Vector2(200f, 80f));
+            back.GetComponentInChildren<TextMeshProUGUI>().fontSize = 38f;
+            return rt;
+        }
+
+        static RectTransform Centered(RectTransform rt, Vector2 position, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = position;
+            rt.sizeDelta = size;
+            return rt;
+        }
+
+        static void Clear(Transform t)
+        {
+            for (int i = t.childCount - 1; i >= 0; i--) Destroy(t.GetChild(i).gameObject);
+        }
+
+        /// <summary>A card with a thin pencil border.</summary>
+        static RectTransform Card(string name, Transform parent, Vector2 position, Vector2 size)
+        {
+            Image border = UiKit.Box(name, parent, Palette.WithAlpha(Palette.Pencil, 0.55f));
+            Centered(border.rectTransform, position, size);
+            Image fill = UiKit.Box("Fill", border.transform, Palette.Paper);
+            UiKit.Stretch(fill.rectTransform);
+            fill.rectTransform.offsetMin = new Vector2(4f, 4f);
+            fill.rectTransform.offsetMax = new Vector2(-4f, -4f);
+            return border.rectTransform;
+        }
+
+        // ── Planets ──────────────────────────────────────────────────────
+
+        void BuildPlanets()
+        {
+            Transform panel = Panel(Screen.Planets, "要去哪裡？");
+            _planetRoot = UiKit.Rect("Cards", panel);
+            UiKit.Stretch(_planetRoot);
+        }
+
+        void FillPlanets()
+        {
+            Clear(_planetRoot);
+            Sprite disc = UiKit.DiscIcon();
+            LevelProgress moon = _flow.Save.Level("moon");
+            string[] names = { "月球", "火星", "土星環", "黑洞" };
+            Color[] colors = { Palette.Stone, Palette.Copper, Palette.CopperDark, Palette.Pencil };
+            for (int i = 0; i < names.Length; i++)
+            {
+                bool open = i == 0;
+                RectTransform card = Card(names[i], _planetRoot, new Vector2((i - 1.5f) * 430f, -10f), new Vector2(390f, 540f));
+                Image planet = UiKit.Box("Planet", card, open ? colors[i] : Palette.WithAlpha(colors[i], 0.3f));
+                planet.sprite = disc;
+                Centered(planet.rectTransform, new Vector2(0f, 90f), new Vector2(230f, 230f));
+                TextMeshProUGUI name = UiKit.Label("Name", card, names[i], 62f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
+                Centered(name.rectTransform, new Vector2(0f, -95f), new Vector2(370f, 80f));
+
+                string info;
+                if (!open) info = "還不能去";
+                else if (!moon.completed) info = "還沒去過";
+                else info = new string('★', moon.best_stars) + new string('☆', 3 - moon.best_stars);
+                TextMeshProUGUI sub = UiKit.Label("Info", card, info, open && moon.completed ? 64f : 36f,
+                    open ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f));
+                Centered(sub.rectTransform, new Vector2(0f, -185f), new Vector2(370f, 80f));
+
+                if (open)
+                {
+                    if (_flow.Save.collection.badges.Contains("moon"))
+                    {
+                        TextMeshProUGUI badge = UiKit.Label("Badge", card, "月球徽章", 30f, Palette.Paper);
+                        Image badgeBg = UiKit.Box("BadgeBg", card, Palette.Copper);
+                        Centered(badgeBg.rectTransform, new Vector2(100f, 215f), new Vector2(170f, 50f));
+                        badge.transform.SetParent(badgeBg.transform, false);
+                        UiKit.Stretch(badge.rectTransform);
+                    }
+                    Image fill = card.Find("Fill").GetComponent<Image>();
+                    fill.raycastTarget = true;
+                    var button = fill.gameObject.AddComponent<Button>();
+                    button.onClick.AddListener(ChooseMoon);
+                }
+                else
+                {
+                    Image lockIcon = UiKit.Box("Lock", card, Palette.StoneDark);
+                    lockIcon.sprite = UiKit.LockIcon();
+                    Centered(lockIcon.rectTransform, new Vector2(0f, 90f), new Vector2(110f, 110f));
+                }
+            }
+        }
+
+        // ── Placement ────────────────────────────────────────────────────
+
+        void BuildPlacement()
+        {
+            Transform panel = Panel(Screen.Placement, "先把攝影機放好");
+            Sprite disc = UiKit.DiscIcon();
+            string[] captions = { "攝影機放在桌上", "站在大約 2 公尺外", "清出 2 × 2 公尺的空地" };
+            for (int i = 0; i < 3; i++)
+            {
+                RectTransform card = Card("Tip" + i, panel, new Vector2((i - 1) * 560f, 20f), new Vector2(500f, 480f));
+                TextMeshProUGUI caption = UiKit.Label("Caption", card, captions[i], 42f, Palette.Pencil);
+                Centered(caption.rectTransform, new Vector2(0f, -180f), new Vector2(480f, 60f));
+                RectTransform art = UiKit.Rect("Art", card);
+                Centered(art, new Vector2(0f, 40f), new Vector2(420f, 300f));
+                switch (i)
+                {
+                    case 0: // a camera on a table
+                        Shape(art, null, Palette.StoneDark, new Vector2(0f, -70f), new Vector2(320f, 22f));
+                        Shape(art, null, Palette.StoneDark, new Vector2(-130f, -115f), new Vector2(20f, 70f));
+                        Shape(art, null, Palette.StoneDark, new Vector2(130f, -115f), new Vector2(20f, 70f));
+                        Shape(art, null, Palette.Pencil, new Vector2(0f, -10f), new Vector2(150f, 96f));
+                        Shape(art, disc, Palette.Chrome, new Vector2(0f, -10f), new Vector2(70f, 70f));
+                        Shape(art, disc, Palette.Copper, new Vector2(52f, 22f), new Vector2(16f, 16f));
+                        break;
+                    case 1: // camera on the left, a child on the right, the distance between them
+                        Shape(art, null, Palette.Pencil, new Vector2(-160f, -20f), new Vector2(70f, 50f));
+                        Shape(art, disc, Palette.Chrome, new Vector2(-135f, -20f), new Vector2(30f, 30f));
+                        Figure(art, disc, new Vector2(150f, -20f), 1f);
+                        Shape(art, null, Palette.Copper, new Vector2(-5f, -110f), new Vector2(300f, 8f));
+                        Shape(art, null, Palette.Copper, new Vector2(-155f, -110f), new Vector2(8f, 34f));
+                        Shape(art, null, Palette.Copper, new Vector2(145f, -110f), new Vector2(8f, 34f));
+                        break;
+                    case 2: // a clear square of floor with the child in the middle
+                        Shape(art, null, Palette.Copper, new Vector2(0f, -20f), new Vector2(280f, 240f));
+                        Shape(art, null, Palette.Paper, new Vector2(0f, -20f), new Vector2(264f, 224f));
+                        Figure(art, disc, new Vector2(0f, -20f), 0.8f);
+                        break;
+                }
+            }
+            TextMeshProUGUI note = UiKit.Label("Note", panel, "整個人從頭到腳都要拍得到", 40f, Palette.StoneDark);
+            Centered(note.rectTransform, new Vector2(0f, -290f), new Vector2(1200f, 56f));
+            Button ready = UiKit.TextButton("Ready", panel, "放好了", StartLevel, true);
+            UiKit.Place((RectTransform)ready.transform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(360f, 110f));
+            ready.GetComponentInChildren<TextMeshProUGUI>().fontSize = 56f;
+        }
+
+        static Image Shape(Transform parent, Sprite sprite, Color color, Vector2 position, Vector2 size)
+        {
+            Image img = UiKit.Box("Shape", parent, color);
+            img.sprite = sprite;
+            Centered(img.rectTransform, position, size);
+            return img;
+        }
+
+        // A simple standing figure: head, body, legs.
+        static void Figure(Transform parent, Sprite disc, Vector2 centre, float scale)
+        {
+            Shape(parent, disc, Palette.Copper, centre + new Vector2(0f, 78f) * scale, new Vector2(56f, 56f) * scale);
+            Shape(parent, null, Palette.Copper, centre + new Vector2(0f, 12f) * scale, new Vector2(60f, 76f) * scale);
+            Shape(parent, null, Palette.Copper, centre + new Vector2(-17f, -62f) * scale, new Vector2(20f, 72f) * scale);
+            Shape(parent, null, Palette.Copper, centre + new Vector2(17f, -62f) * scale, new Vector2(20f, 72f) * scale);
+        }
+
+        // ── Costume ──────────────────────────────────────────────────────
+
+        void BuildCostume()
+        {
+            // No scrim: the astronaut on the stage is the preview.
+            Transform panel = Panel(Screen.Costume, "換裝", scrim: false);
+            Image band = UiKit.Box("Band", panel, Palette.WithAlpha(Palette.Paper, 0.94f));
+            band.raycastTarget = true;
+            band.rectTransform.anchorMin = new Vector2(0f, 0f);
+            band.rectTransform.anchorMax = new Vector2(1f, 0f);
+            band.rectTransform.pivot = new Vector2(0.5f, 0f);
+            band.rectTransform.anchoredPosition = Vector2.zero;
+            band.rectTransform.sizeDelta = new Vector2(0f, 330f);
+            _costumeRoot = UiKit.Rect("Items", band.transform);
+            UiKit.Stretch(_costumeRoot);
+            panel.Find("Back").SetAsLastSibling();
+        }
+
+        void FillCostume()
+        {
+            Clear(_costumeRoot);
+            SaveData save = _flow.Save;
+            TextMeshProUGUI stars = UiKit.Label("Stars", _costumeRoot, "累計星星 ★ " + save.collection.total_stars_earned, 36f, Palette.Copper, TextAlignmentOptions.Right);
+            UiKit.Place(stars.rectTransform, new Vector2(1f, 1f), new Vector2(-50f, -16f), new Vector2(500f, 50f));
+
+            Sprite disc = UiKit.DiscIcon();
+            for (int i = 0; i < Rewards.Colors.Length; i++)
+            {
+                Rewards.Item item = Rewards.Colors[i];
+                bool unlocked = Rewards.IsUnlocked(item, save);
+                bool selected = save.profile.astronaut_color == item.Id;
+                Vector2 pos = new Vector2(-780f + i * 140f, 60f);
+                if (selected) Shape(_costumeRoot, disc, Palette.Pencil, pos, new Vector2(132f, 132f));
+                Image swatch = Shape(_costumeRoot, disc, unlocked ? item.Color : Palette.WithAlpha(item.Color, 0.3f), pos, new Vector2(112f, 112f));
+                swatch.raycastTarget = true;
+                string id = item.Id;
+                swatch.gameObject.AddComponent<Button>().onClick.AddListener(() => Pick(unlocked, id, save.profile.accessory));
+                if (!unlocked)
+                {
+                    TextMeshProUGUI need = UiKit.Label("Need", swatch.transform, "★" + item.Stars, 36f, Palette.Pencil);
+                    UiKit.Stretch(need.rectTransform);
+                }
+            }
+            for (int i = 0; i < Rewards.Accessories.Length; i++)
+            {
+                Rewards.Item item = Rewards.Accessories[i];
+                bool unlocked = Rewards.IsUnlocked(item, save);
+                bool selected = save.profile.accessory == item.Id;
+                string id = item.Id;
+                string text = unlocked ? item.Name : item.Name + " ★" + item.Stars;
+                Button b = UiKit.TextButton("Acc" + i, _costumeRoot, text, () => Pick(unlocked, save.profile.astronaut_color, id), selected);
+                Centered((RectTransform)b.transform, new Vector2(-120f + i * 250f, 60f), new Vector2(230f, 96f));
+                TextMeshProUGUI label = b.GetComponentInChildren<TextMeshProUGUI>();
+                label.fontSize = unlocked ? 36f : 28f;
+                if (!unlocked) b.GetComponent<Image>().color = Palette.WithAlpha(Palette.StoneDark, 0.4f);
+            }
+        }
+
+        void Pick(bool unlocked, string colorId, string accessory)
+        {
+            if (!unlocked)
+            {
+                _flow.Audio.Play(Sfx.Fail);
+                return;
+            }
+            _flow.Audio.Play(Sfx.Tick);
+            _boot.SetCostume(colorId, accessory);
+            FillCostume();
+        }
+
+        // ── Collection ───────────────────────────────────────────────────
+
+        void BuildCollection()
+        {
+            Transform panel = Panel(Screen.Collection, "外星朋友");
+            _collectionRoot = UiKit.Rect("Cards", panel);
+            UiKit.Stretch(_collectionRoot);
+        }
+
+        void FillCollection()
+        {
+            Clear(_collectionRoot);
+            SaveData save = _flow.Save;
+            for (int i = 0; i < Rewards.Aliens.Length; i++)
+            {
+                Rewards.Alien alien = Rewards.Aliens[i];
+                bool have = save.collection.aliens.Contains(alien.Id);
+                Vector2 pos = new Vector2((i % 3 - 1) * 400f, 150f - (i / 3) * 350f);
+                RectTransform card = Card(alien.Id, _collectionRoot, pos, new Vector2(350f, 320f));
+                RectTransform badge = UiKit.AlienBadge(card, alien, have, 170f);
+                badge.anchoredPosition = new Vector2(0f, 35f);
+                TextMeshProUGUI name = UiKit.Label("Name", card, have ? alien.Name : "？？", 44f,
+                    have ? Palette.Pencil : Palette.WithAlpha(Palette.StoneDark, 0.6f));
+                Centered(name.rectTransform, new Vector2(0f, -110f), new Vector2(330f, 60f));
+            }
+            TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "在關卡裡舉手救到小外星人，就會多一位朋友", 34f, Palette.StoneDark);
+            UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1200f, 50f));
+        }
+
+        // ── Settings ─────────────────────────────────────────────────────
+
+        void BuildSettings()
+        {
+            Transform panel = Panel(Screen.Settings, "設定");
+
+            Row(panel, 0, "音量");
+            Button quieter = UiKit.TextButton("VolDown", panel, "－", () => ChangeVolume(-0.2f), false);
+            Centered((RectTransform)quieter.transform, new Vector2(-40f, RowY(0)), new Vector2(90f, 80f));
+            _volumeText = UiKit.Label("Volume", panel, "", 44f, Palette.Pencil);
+            Centered(_volumeText.rectTransform, new Vector2(170f, RowY(0)), new Vector2(300f, 60f));
+            Button louder = UiKit.TextButton("VolUp", panel, "＋", () => ChangeVolume(0.2f), false);
+            Centered((RectTransform)louder.transform, new Vector2(380f, RowY(0)), new Vector2(90f, 80f));
+
+            Row(panel, 1, "怎麼玩");
+            Button input = UiKit.TextButton("Input", panel, "", () => { _boot.SetUseCamera(!_boot.UsingCamera); Tick(); }, false);
+            Centered((RectTransform)input.transform, new Vector2(170f, RowY(1)), new Vector2(510f, 80f));
+            _inputText = input.GetComponentInChildren<TextMeshProUGUI>();
+            _inputText.fontSize = 36f;
+
+            Row(panel, 2, "攝影機");
+            _cameraText = UiKit.Label("Camera", panel, "", 34f, Palette.Pencil, TextAlignmentOptions.Left);
+            Centered(_cameraText.rectTransform, new Vector2(90f, RowY(2)), new Vector2(350f, 60f));
+            _cameraText.overflowMode = TextOverflowModes.Ellipsis;
+            Button next = UiKit.TextButton("NextCamera", panel, "換一台", () => { _boot.NextCamera(); Tick(); }, false);
+            Centered((RectTransform)next.transform, new Vector2(345f, RowY(2)), new Vector2(160f, 80f));
+            next.GetComponentInChildren<TextMeshProUGUI>().fontSize = 34f;
+            _nextCameraButton = next.gameObject;
+
+            Row(panel, 3, "存檔");
+            Button clear = UiKit.TextButton("Clear", panel, "", ClearSave, false);
+            Centered((RectTransform)clear.transform, new Vector2(170f, RowY(3)), new Vector2(510f, 80f));
+            _clearText = clear.GetComponentInChildren<TextMeshProUGUI>();
+            _clearText.fontSize = 36f;
+        }
+
+        static float RowY(int row) { return 170f - row * 130f; }
+
+        static void Row(Transform panel, int row, string label)
+        {
+            TextMeshProUGUI text = UiKit.Label("Row" + row, panel, label, 48f, Palette.StoneDark, TextAlignmentOptions.Right);
+            Centered(text.rectTransform, new Vector2(-330f, RowY(row)), new Vector2(360f, 70f));
+        }
+
+        void Tick()
+        {
+            _flow.Audio.Play(Sfx.Tick);
+            _clearArmed = false;
+            RefreshSettings();
+            Changed?.Invoke();
+        }
+
+        void ChangeVolume(float delta)
+        {
+            SettingsData s = _flow.Save.settings;
+            s.master_volume = Mathf.Clamp01(Mathf.Round((s.master_volume + delta) * 5f) / 5f);
+            AudioGain.Music = 0.55f * s.master_volume;
+            AudioGain.Sfx = 0.9f * s.master_volume;
+            SaveService.Save(_flow.Save);
+            Tick();
+        }
+
+        // Clearing asks twice, because it cannot be undone.
+        void ClearSave()
+        {
+            if (!_clearArmed)
+            {
+                _clearArmed = true;
+                _flow.Audio.Play(Sfx.Tick);
+                RefreshSettings();
+                return;
+            }
+            _flow.ClearSave();
+        }
+
+        void RefreshSettings()
+        {
+            int steps = Mathf.RoundToInt(_flow.Save.settings.master_volume * 5f);
+            _volumeText.text = new string('■', steps) + new string('□', 5 - steps);
+            _inputText.text = _boot.UsingCamera ? "用攝影機（身體動作）" : _boot.CameraAvailable ? "用鍵盤" : "用鍵盤（沒有攝影機）";
+            var camera = _flow.Source as IPosePreview;
+            _cameraText.text = camera != null ? camera.CurrentDevice : "沒有在使用";
+            _nextCameraButton.SetActive(camera != null && _boot.CameraCount > 1);
+            _clearText.text = _clearArmed ? "再按一次就清除，不能復原" : "清除存檔";
+        }
+
+        void Update()
+        {
+            // The camera's name is only known a moment after it opens.
+            if (Current == Screen.Settings) RefreshSettings();
+        }
+    }
+}

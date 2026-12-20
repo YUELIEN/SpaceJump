@@ -82,6 +82,15 @@ namespace SpaceJump.Data
             return new SaveData();
         }
 
+        public static void Delete()
+        {
+            foreach (string path in new[] { FilePath, FilePath + ".bak", FilePath + ".tmp" })
+            {
+                try { if (File.Exists(path)) File.Delete(path); }
+                catch (Exception e) { Debug.LogWarning("Could not delete " + path + ": " + e.Message); }
+            }
+        }
+
         /// <summary>Writes to a temporary file first, so a crash halfway never leaves a broken save.</summary>
         public static void Save(SaveData data)
         {

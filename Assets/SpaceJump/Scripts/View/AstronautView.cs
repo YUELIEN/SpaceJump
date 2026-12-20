@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SpaceJump.Motion;
 using UnityEngine;
 
@@ -17,6 +18,8 @@ namespace SpaceJump.View
         Transform _armL, _armR;
         Transform _orb;
         TrailRenderer _trail;
+        readonly List<MeshRenderer> _trimParts = new List<MeshRenderer>();
+        GameObject _accAntenna, _accCape, _accStarPack;
 
         float _squash;        // landing squash, springs back to 0
         float _squashVel;
@@ -28,14 +31,32 @@ namespace SpaceJump.View
 
         public Vector3 HeadPosition => transform.position + Vector3.up * 1.25f + _body.localPosition;
 
-        public static AstronautView Create(Transform parent, MotionDetector detector, string trimMaterial)
+        /// <summary>Change the suit's trim colour and the accessory ("", "antenna", "cape", "star_pack").</summary>
+        public void ApplyCostume(string trimMaterial, string accessory)
+        {
+            Material m = Mats.Get(trimMaterial);
+            foreach (MeshRenderer r in _trimParts) r.sharedMaterial = m;
+            _accAntenna.SetActive(accessory == "antenna");
+            _accCape.SetActive(accessory == "cape");
+            _accStarPack.SetActive(accessory == "star_pack");
+        }
+
+        Transform Trim(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Vector3 euler = default)
+        {
+            Transform t = Build.Part(type, name, parent, "TrimCopper", pos, scale, euler);
+            _trimParts.Add(t.GetComponent<MeshRenderer>());
+            return t;
+        }
+
+        public static AstronautView Create(Transform parent, MotionDetector detector, string trimMaterial, string accessory)
         {
             var go = new GameObject("Astronaut");
             go.transform.SetParent(parent, false);
             go.transform.localEulerAngles = new Vector3(0f, 225f, 0f); // facing the camera
             var view = go.AddComponent<AstronautView>();
             view._detector = detector;
-            view.BuildModel(trimMaterial);
+            view.BuildModel();
+            view.ApplyCostume(trimMaterial, accessory);
             detector.MotionDetected += view.OnMotion;
             return view;
         }
@@ -45,7 +66,7 @@ namespace SpaceJump.View
             if (_detector != null) _detector.MotionDetected -= OnMotion;
         }
 
-        void BuildModel(string trim)
+        void BuildModel()
         {
             Transform root = transform;
             // Feet stay on the ground; the body squashes above them.
@@ -56,10 +77,19 @@ namespace SpaceJump.View
             Build.Part(PrimitiveType.Capsule, "LegL", _body, "Suit", new Vector3(-0.13f, 0.26f, 0f), new Vector3(0.17f, 0.17f, 0.17f), new Vector3(0f, 0f, -4f));
             Build.Part(PrimitiveType.Capsule, "LegR", _body, "Suit", new Vector3(0.13f, 0.26f, 0f), new Vector3(0.17f, 0.17f, 0.17f), new Vector3(0f, 0f, 4f));
             Build.Part(PrimitiveType.Sphere, "Torso", _body, "Suit", new Vector3(0f, 0.66f, 0f), new Vector3(0.56f, 0.6f, 0.48f));
-            Build.Part(PrimitiveType.Cylinder, "Belt", _body, trim, new Vector3(0f, 0.5f, 0f), new Vector3(0.53f, 0.035f, 0.46f));
-            Build.Part(PrimitiveType.Cube, "ChestPanel", _body, trim, new Vector3(0f, 0.74f, 0.21f), new Vector3(0.2f, 0.12f, 0.06f), new Vector3(-12f, 0f, 0f));
+            Trim(PrimitiveType.Cylinder, "Belt", _body, new Vector3(0f, 0.5f, 0f), new Vector3(0.53f, 0.035f, 0.46f));
+            Trim(PrimitiveType.Cube, "ChestPanel", _body, new Vector3(0f, 0.74f, 0.21f), new Vector3(0.2f, 0.12f, 0.06f), new Vector3(-12f, 0f, 0f));
             Build.Part(PrimitiveType.Cube, "Pack", _body, "StoneDark", new Vector3(0f, 0.72f, -0.26f), new Vector3(0.38f, 0.44f, 0.2f), new Vector3(4f, 0f, 0f));
-            Build.Part(PrimitiveType.Cube, "PackBand", _body, trim, new Vector3(0f, 0.72f, -0.27f), new Vector3(0.4f, 0.07f, 0.22f), new Vector3(4f, 0f, 0f));
+            Trim(PrimitiveType.Cube, "PackBand", _body, new Vector3(0f, 0.72f, -0.27f), new Vector3(0.4f, 0.07f, 0.22f), new Vector3(4f, 0f, 0f));
+
+            // Accessories, shown one at a time.
+            Transform cape = Trim(PrimitiveType.Cube, "Cape", _body, new Vector3(0f, 0.5f, -0.4f), new Vector3(0.56f, 0.7f, 0.04f), new Vector3(-14f, 0f, 0f));
+            _accCape = cape.gameObject;
+            Transform star = Build.Group("StarPack", _body, new Vector3(0f, 0.74f, -0.38f));
+            Build.Part(PrimitiveType.Sphere, "Star", star, "Glow", Vector3.zero, new Vector3(0.24f, 0.24f, 0.07f));
+            Build.Part(PrimitiveType.Cube, "RayA", star, "Copper", Vector3.zero, new Vector3(0.44f, 0.07f, 0.05f), new Vector3(0f, 0f, 45f));
+            Build.Part(PrimitiveType.Cube, "RayB", star, "Copper", Vector3.zero, new Vector3(0.44f, 0.07f, 0.05f), new Vector3(0f, 0f, -45f));
+            _accStarPack = star.gameObject;
 
             // A big head: the helmet is ~30% larger than it "should" be so the silhouette reads.
             Transform head = Build.Group("Head", _body, new Vector3(0f, 1.18f, 0.02f));
@@ -68,9 +98,11 @@ namespace SpaceJump.View
             Build.Part(PrimitiveType.Sphere, "Visor", head, "Pencil", new Vector3(0f, -0.01f, 0.13f), new Vector3(0.5f, 0.38f, 0.44f));
             Build.Part(PrimitiveType.Sphere, "EyeL", head, "Glow", new Vector3(-0.1f, 0.02f, 0.335f), new Vector3(0.085f, 0.11f, 0.04f));
             Build.Part(PrimitiveType.Sphere, "EyeR", head, "Glow", new Vector3(0.1f, 0.02f, 0.335f), new Vector3(0.085f, 0.11f, 0.04f));
-            Build.Part(PrimitiveType.Cylinder, "Collar", _body, trim, new Vector3(0f, 0.93f, 0f), new Vector3(0.4f, 0.03f, 0.38f));
-            Build.Part(PrimitiveType.Cylinder, "Antenna", head, "StoneDark", new Vector3(0.16f, 0.36f, -0.05f), new Vector3(0.025f, 0.1f, 0.025f), new Vector3(0f, 0f, -12f));
-            Build.Part(PrimitiveType.Sphere, "AntennaTip", head, trim, new Vector3(0.185f, 0.47f, -0.05f), new Vector3(0.08f, 0.08f, 0.08f));
+            Trim(PrimitiveType.Cylinder, "Collar", _body, new Vector3(0f, 0.93f, 0f), new Vector3(0.4f, 0.03f, 0.38f));
+            Transform antenna = Build.Group("Antenna", head);
+            Build.Part(PrimitiveType.Cylinder, "Rod", antenna, "StoneDark", new Vector3(0.16f, 0.4f, -0.05f), new Vector3(0.03f, 0.15f, 0.03f), new Vector3(0f, 0f, -12f));
+            Trim(PrimitiveType.Sphere, "Tip", antenna, new Vector3(0.195f, 0.57f, -0.05f), new Vector3(0.12f, 0.12f, 0.12f));
+            _accAntenna = antenna.gameObject;
 
             _armL = BuildArm("ArmL", -1f);
             _armR = BuildArm("ArmR", 1f);

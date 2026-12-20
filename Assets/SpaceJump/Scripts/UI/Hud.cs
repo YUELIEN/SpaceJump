@@ -19,11 +19,15 @@ namespace SpaceJump.UI
     {
         GameFlow _flow;
         GameBootstrap _boot;
+        Menus _menus;
         LevelRunner _runner;
         ScoreKeeper _score;
 
         // Panels
-        GameObject _home, _calib, _play, _pause, _result;
+        GameObject _home, _calib, _play, _pause, _result, _tutorial;
+        bool _tutorialPrompt;
+        Image[] _standZone;
+        RectTransform _resultAlien;
         CanvasGroup _fade;
         float _fadeAlpha = 1f;
 
@@ -34,6 +38,8 @@ namespace SpaceJump.UI
         TextMeshProUGUI _calibText;
         Image _calibFill;
         RectTransform _previewRoot;
+        GameObject _nextCamera;
+        TextMeshProUGUI _cameraName;
         RawImage _preview;
         readonly RectTransform[] _previewDots = new RectTransform[PreviewJoints.Length];
         static readonly int[] PreviewJoints =
@@ -77,7 +83,14 @@ namespace SpaceJump.UI
             flow.StateChanged += hud.OnStateChanged;
             flow.RunCreated += hud.OnRunCreated;
             flow.CountdownTick += hud.OnCountdownTick;
+            flow.TutorialPrompt += hud.OnTutorialPrompt;
+            hud._menus.Changed += () => hud.OnStateChanged(flow.State);
             hud.OnStateChanged(flow.State);
+            if (GameFlow.OpenPlanetsOnLoad && flow.State == FlowState.Home)
+            {
+                GameFlow.OpenPlanetsOnLoad = false;
+                hud._menus.Show(Menus.Screen.Planets);
+            }
             return hud;
         }
 
@@ -87,6 +100,7 @@ namespace SpaceJump.UI
             _flow.StateChanged -= OnStateChanged;
             _flow.RunCreated -= OnRunCreated;
             _flow.CountdownTick -= OnCountdownTick;
+            _flow.TutorialPrompt -= OnTutorialPrompt;
         }
 
         // ── Construction ─────────────────────────────────────────────────
@@ -117,8 +131,10 @@ namespace SpaceJump.UI
             BuildPlay();
             BuildHome();
             BuildCalibration();
+            BuildTutorial();
             BuildPause();
             BuildResult();
+            _menus = Menus.Create(transform, _flow, _boot);
 
             _bigText = UiKit.Label("BigText", transform, "", 300f, Palette.Copper);
             UiKit.Place(_bigText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(1600f, 400f));
@@ -156,7 +172,16 @@ namespace SpaceJump.UI
             TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，去月球探險", 42f, Palette.StoneDark);
             UiKit.Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -250f), new Vector2(1100f, 56f));
 
-            Button start = UiKit.TextButton("Start", _home.transform, "開始", () => _flow.StartRun(), true);
+            string[] labels = { "換裝", "圖鑑", "設定" };
+            Menus.Screen[] screens = { Menus.Screen.Costume, Menus.Screen.Collection, Menus.Screen.Settings };
+            for (int i = 0; i < labels.Length; i++)
+            {
+                Menus.Screen screen = screens[i];
+                Button b = UiKit.TextButton(labels[i], _home.transform, labels[i], () => _menus.Show(screen), false);
+                UiKit.Place((RectTransform)b.transform, new Vector2(0f, 0.5f), new Vector2(50f, 110f - i * 110f), new Vector2(230f, 90f));
+            }
+
+            Button start = UiKit.TextButton("Start", _home.transform, "開始", () => _menus.Show(Menus.Screen.Planets), true);
             UiKit.Place((RectTransform)start.transform, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(360f, 110f));
             start.GetComponentInChildren<TextMeshProUGUI>().fontSize = 60f;
 
@@ -215,7 +240,53 @@ namespace SpaceJump.UI
                 dot.rectTransform.sizeDelta = new Vector2(26f, 26f);
                 _previewDots[i] = dot.rectTransform;
             }
+            // Where to stand: an outline that turns teal when the player is placed well.
+            _standZone = new Image[4];
+            Vector2[] zonePos = { new Vector2(0f, 250f), new Vector2(0f, -250f), new Vector2(-150f, 0f), new Vector2(150f, 0f) };
+            Vector2[] zoneSize = { new Vector2(308f, 8f), new Vector2(308f, 8f), new Vector2(8f, 508f), new Vector2(8f, 508f) };
+            for (int i = 0; i < 4; i++)
+            {
+                Image edge = UiKit.Box("StandZone" + i, picture, Palette.Paper);
+                edge.rectTransform.anchorMin = edge.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                edge.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                edge.rectTransform.anchoredPosition = zonePos[i];
+                edge.rectTransform.sizeDelta = zoneSize[i];
+                _standZone[i] = edge;
+            }
             _previewRoot.gameObject.SetActive(false);
+
+            // Which camera is in use, and a way to try the next one.
+            _cameraName = UiKit.Label("CameraName", _calib.transform, "", 30f, Palette.StoneDark, TextAlignmentOptions.Right);
+            UiKit.Place(_cameraName.rectTransform, new Vector2(1f, 1f), new Vector2(-270f, -52f), new Vector2(700f, 44f));
+            Button next = UiKit.TextButton("NextCamera", _calib.transform, "換攝影機", () => { _boot.NextCamera(); _flow.Audio.Play(Sfx.Tick); }, false);
+            UiKit.Place((RectTransform)next.transform, new Vector2(1f, 1f), new Vector2(-50f, -40f), new Vector2(200f, 70f));
+            next.GetComponentInChildren<TextMeshProUGUI>().fontSize = 32f;
+            _nextCamera = next.gameObject;
+        }
+
+        void BuildTutorial()
+        {
+            _tutorial = Panel("Tutorial");
+            TextMeshProUGUI title = UiKit.Label("Title", _tutorial.transform, "先練習三個動作", 44f, Palette.StoneDark);
+            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -226f), new Vector2(900f, 60f));
+            Button skip = UiKit.TextButton("Skip", _tutorial.transform, "跳過練習", () => _flow.SkipTutorial(), false);
+            UiKit.Place((RectTransform)skip.transform, new Vector2(1f, 0f), new Vector2(-50f, 50f), new Vector2(240f, 70f));
+            skip.GetComponentInChildren<TextMeshProUGUI>().fontSize = 32f;
+        }
+
+        void OnTutorialPrompt(int step)
+        {
+            _tutorialPrompt = true;
+            _promptPunch = 1f;
+            _promptRoot.gameObject.SetActive(true);
+            string count = "練習 " + (step + 1) + " / " + GameFlow.TutorialSteps;
+            switch (step)
+            {
+                case 0: SetPrompt(_iconUp, "跳一下！", count); break;
+                case 1: SetPrompt(_iconDown, "蹲下再站起來", count); break;
+                default: SetPrompt(_iconHand, "舉手打招呼", count); break;
+            }
+            _promptText.fontSize = step == 0 ? 76f : 56f;
         }
 
         void ToggleInput()
@@ -317,7 +388,7 @@ namespace SpaceJump.UI
             UiKit.Stretch(scrim.rectTransform);
             scrim.raycastTarget = true;
             Image card = UiKit.Box("Card", _result.transform, Palette.Paper);
-            UiKit.Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 800f));
+            UiKit.Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 940f));
             card.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
             _resultTitle = UiKit.Label("Title", card.transform, "任務完成！", 96f, Palette.Copper);
@@ -341,10 +412,13 @@ namespace SpaceJump.UI
             _resultBadge = UiKit.Label("Badge", card.transform, "", 42f, Palette.Copper);
             UiKit.Place(_resultBadge.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -566f), new Vector2(940f, 60f));
 
+            _resultAlien = UiKit.Rect("Alien", card.transform);
+            UiKit.Place(_resultAlien, new Vector2(0.5f, 1f), new Vector2(0f, -640f), new Vector2(940f, 130f));
+
             Button again = UiKit.TextButton("Again", card.transform, "再玩一次", () => _flow.Restart(), true);
             UiKit.Place((RectTransform)again.transform, new Vector2(0.5f, 0f), new Vector2(-210f, 44f), new Vector2(380f, 100f));
             again.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
-            Button home = UiKit.TextButton("Home", card.transform, "回首頁", () => _flow.GoHome(), false);
+            Button home = UiKit.TextButton("Home", card.transform, "回選星球", () => _flow.GoHome(true), false);
             UiKit.Place((RectTransform)home.transform, new Vector2(0.5f, 0f), new Vector2(210f, 44f), new Vector2(380f, 100f));
             home.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
         }
@@ -365,7 +439,14 @@ namespace SpaceJump.UI
         void OnStateChanged(FlowState state)
         {
             bool inRun = _flow.Runner != null;
-            _home.SetActive(state == FlowState.Home);
+            _home.SetActive(state == FlowState.Home && _menus.Current == Menus.Screen.None);
+            _tutorial.SetActive(state == FlowState.Tutorial);
+            if (state != FlowState.Tutorial && _tutorialPrompt)
+            {
+                _tutorialPrompt = false;
+                _promptText.fontSize = 76f;
+                if (_promptEvent == null) _promptRoot.gameObject.SetActive(false);
+            }
             _calib.SetActive(state == FlowState.Calibrating);
             _pause.SetActive(state == FlowState.Paused);
             _result.SetActive(state == FlowState.Result);
@@ -374,7 +455,7 @@ namespace SpaceJump.UI
             if (state == FlowState.Home) RefreshHome();
             if (state == FlowState.Paused) RefreshVolume();
             if (state == FlowState.Result) ShowResult();
-            if (state != FlowState.Countdown && state != FlowState.Playing) _bigText.gameObject.SetActive(false);
+            if (state != FlowState.Countdown && state != FlowState.Playing && state != FlowState.Tutorial) _bigText.gameObject.SetActive(false);
         }
 
         void OnCountdownTick(int number)
@@ -472,6 +553,16 @@ namespace SpaceJump.UI
             _resultStats.text = "跳了 " + _score.JumpCount + " 下　　" + _score.Score + " 分\n"
                 + "完成 " + _score.EventsSucceeded + " / " + _score.EventsTotal + " 個任務　　最高連續 " + _score.BestCombo;
             _resultBadge.text = _flow.LastRunNewBadge ? "得到月球徽章！" : "";
+            for (int i = _resultAlien.childCount - 1; i >= 0; i--) Destroy(_resultAlien.GetChild(i).gameObject);
+            if (_flow.LastAlienDrop != null && Rewards.TryGetAlien(_flow.LastAlienDrop, out Rewards.Alien alien))
+            {
+                RectTransform badge = UiKit.AlienBadge(_resultAlien, alien, true, 96f);
+                badge.anchoredPosition = new Vector2(-230f, -8f);
+                string words = _flow.LastAlienIsNew ? "新朋友「" + alien.Name + "」跟你回家了！" : "「" + alien.Name + "」又來找你玩了";
+                TextMeshProUGUI text = UiKit.Label("Text", _resultAlien, words, 40f, Palette.Pencil, TextAlignmentOptions.Left);
+                UiKit.Place(text.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-150f, 0f), new Vector2(620f, 60f));
+                text.rectTransform.pivot = new Vector2(0f, 0.5f);
+            }
             for (int i = 0; i < 3; i++)
             {
                 _resultStars[i].color = Palette.WithAlpha(Palette.StoneDark, 0.25f);
@@ -494,6 +585,12 @@ namespace SpaceJump.UI
 
             if (state == FlowState.Home)
             {
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+                {
+                    if (_menus.Current == Menus.Screen.None) _menus.Show(Menus.Screen.Planets);
+                    else if (_menus.Current == Menus.Screen.Planets || _menus.Current == Menus.Screen.Placement) _menus.ChooseMoon();
+                }
                 float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.6f);
                 _homePrompt.alpha = pulse;
             }
@@ -530,6 +627,10 @@ namespace SpaceJump.UI
             }
             var source = _flow.Source as IPosePreview;
             if (source != null && source.Problem != null) text = source.Problem;
+            bool placed = d.CalibrationStatus == CalibrationStatus.Holding || d.CalibrationStatus == CalibrationStatus.Ready;
+            foreach (Image edge in _standZone) edge.color = placed ? Palette.TrimTeal : Palette.Paper;
+            _nextCamera.SetActive(source != null && _boot.CameraCount > 1);
+            _cameraName.text = source != null ? source.CurrentDevice : "";
             _calibText.text = text;
             UpdatePreview(source);
             _calibFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(d.CalibrationProgress), 1f);
@@ -582,6 +683,11 @@ namespace SpaceJump.UI
             _comboText.rectTransform.localScale = Vector3.one * (1f + 0.3f * _comboPunch);
 
             // The prompt pops in, then breathes.
+            if (_tutorialPrompt && _promptEvent == null)
+            {
+                _promptPunch = Mathf.MoveTowards(_promptPunch, 0f, dt * 5f);
+                _promptRoot.localScale = Vector3.one * (1f + 0.03f * Mathf.Sin(Time.unscaledTime * 9f) + 0.3f * _promptPunch);
+            }
             if (_promptEvent != null)
             {
                 _promptPunch = Mathf.MoveTowards(_promptPunch, 0f, dt * 5f);

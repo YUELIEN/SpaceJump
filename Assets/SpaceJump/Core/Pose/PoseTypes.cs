@@ -68,5 +68,7 @@ namespace SpaceJump.Pose
         PoseFrame LatestFrame { get; }
         /// <summary>Why the source is not working, in words for the player. Null when it is fine.</summary>
         string Problem { get; }
+        /// <summary>The name of the camera in use.</summary>
+        string CurrentDevice { get; }
     }
 }

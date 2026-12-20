@@ -25,6 +25,8 @@ namespace SpaceJump.Input
     {
         const int InputWidth = 640;
         const float AnswerTimeout = 0.5f;
+        const float StallSeconds = 2f;
+        const float RetrySeconds = 5f;
 
         public event Action<PoseFrame> PoseFrameReady;
         public bool IsRunning { get; private set; }
@@ -32,8 +34,10 @@ namespace SpaceJump.Input
         public PoseFrame LatestFrame { get; private set; }
         public string Problem { get; private set; }
 
-        /// <summary>Which camera to open. Empty means the first one.</summary>
+        /// <summary>Which camera to open. Empty means the first real (not virtual) one.</summary>
         public string DeviceName = "";
+        /// <summary>The camera that is open, or being opened.</summary>
+        public string CurrentDevice { get; private set; } = "";
         /// <summary>"pose_landmarker_lite" is fastest; "pose_landmarker_full" is steadier but slower.</summary>
         public string ModelName = "pose_landmarker_lite";
 
@@ -44,6 +48,7 @@ namespace SpaceJump.Input
         Coroutine _run;
         bool _ready;
         int _width, _height;
+        float _lastCameraFrame;
 
         // The frame MediaPipe is working on.
         bool _readbackPending;
@@ -110,7 +115,58 @@ namespace SpaceJump.Input
             lock (_lock) _answerReady = false;
         }
 
+        /// <summary>Switch to the next camera in the list and open it.</summary>
+        public void NextDevice()
+        {
+            WebCamDevice[] devices = WebCamTexture.devices;
+            if (devices.Length == 0) return;
+            int index = Array.FindIndex(devices, d => d.name == CurrentDevice);
+            DeviceName = devices[(index + 1) % devices.Length].name;
+            if (!IsRunning) return;
+            if (_run != null) StopCoroutine(_run);
+            Shutdown();
+            Problem = null;
+            _run = StartCoroutine(Run());
+        }
+
+        // Virtual cameras (headset links, streaming tools) list themselves but show no person.
+        static bool IsVirtual(string name)
+        {
+            foreach (string word in new[] { "virtual", "OBS", "Meta Quest", "Snap Camera", "NDI" })
+                if (name.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        static string PickDevice(string wanted)
+        {
+            WebCamDevice[] devices = WebCamTexture.devices;
+            foreach (WebCamDevice d in devices)
+                if (d.name == wanted) return d.name;
+            foreach (WebCamDevice d in devices)
+                if (!IsVirtual(d.name)) return d.name;
+            return devices[0].name;
+        }
+
+        // Open the camera; if that fails or the picture stops, say why and try again every few seconds,
+        // so plugging a camera in (or closing the program that held it) is enough to continue.
         IEnumerator Run()
+        {
+            while (IsRunning)
+            {
+                yield return Open();
+                if (_ready)
+                {
+                    Problem = null;
+                    _lastCameraFrame = Time.unscaledTime;
+                    while (Time.unscaledTime - _lastCameraFrame < StallSeconds) yield return null;
+                    Problem = "攝影機的畫面中斷了";
+                }
+                Shutdown();
+                yield return new WaitForSecondsRealtime(RetrySeconds);
+            }
+        }
+
+        IEnumerator Open()
         {
             if (WebCamTexture.devices.Length == 0)
             {
@@ -124,11 +180,8 @@ namespace SpaceJump.Input
                 yield break;
             }
 
-            string device = WebCamTexture.devices[0].name;
-            foreach (WebCamDevice d in WebCamTexture.devices)
-                if (d.name == DeviceName) device = d.name;
-
-            _cam = new WebCamTexture(device, 1280, 720, 30);
+            CurrentDevice = PickDevice(DeviceName);
+            _cam = new WebCamTexture(CurrentDevice, 1280, 720, 30);
             _cam.Play();
             float waited = 0f;
             // A camera that has not delivered a frame yet reports a 16 x 16 texture.
@@ -139,7 +192,7 @@ namespace SpaceJump.Input
             }
             if (_cam.width <= 16)
             {
-                Problem = "攝影機打不開，可能有別的程式正在使用";
+                Problem = "攝影機打不開：" + CurrentDevice;
                 yield break;
             }
 
@@ -207,6 +260,7 @@ namespace SpaceJump.Input
             }
 
             // 2. Send the next camera frame when the last one is done.
+            if (_cam.didUpdateThisFrame) _lastCameraFrame = Time.unscaledTime;
             if (_inFlight || _readbackPending || !_cam.didUpdateThisFrame) return;
             // Shrink the picture, and flip it so the top row comes first, as MediaPipe expects.
             bool flip = !_cam.videoVerticallyMirrored;

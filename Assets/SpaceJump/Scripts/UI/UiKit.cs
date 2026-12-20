@@ -147,6 +147,62 @@ namespace SpaceJump.UI
             return MakeIcon((u, v) => (new Vector2(u - 0.5f, v - 0.5f)).magnitude < 0.48f);
         }
 
+        public static Sprite LockIcon()
+        {
+            return MakeIcon((u, v) =>
+            {
+                bool body = v > 0.08f && v < 0.52f && Mathf.Abs(u - 0.5f) < 0.3f;
+                float r = new Vector2(u - 0.5f, v - 0.55f).magnitude;
+                bool shackle = v >= 0.5f && r > 0.14f && r < 0.25f;
+                bool keyhole = new Vector2(u - 0.5f, v - 0.3f).magnitude < 0.06f;
+                return (body && !keyhole) || shackle;
+            });
+        }
+
+        /// <summary>A small alien face: a coloured body with one to three eyes. A grey shape when not collected yet.</summary>
+        public static RectTransform AlienBadge(Transform parent, SpaceJump.Data.Rewards.Alien alien, bool collected, float size)
+        {
+            RectTransform root = Rect("Alien", parent);
+            root.anchorMin = root.anchorMax = new Vector2(0.5f, 0.5f);
+            root.pivot = new Vector2(0.5f, 0.5f);
+            root.sizeDelta = new Vector2(size, size);
+            Sprite disc = DiscIcon();
+            Color bodyColor = collected ? alien.Color : Palette.WithAlpha(Palette.StoneDark, 0.25f);
+
+            Image stalk = Box("Stalk", root, bodyColor);
+            Centre(stalk.rectTransform, new Vector2(0f, size * 0.5f), new Vector2(size * 0.06f, size * 0.24f));
+            Image tip = Box("Tip", root, collected ? Palette.Copper : bodyColor);
+            tip.sprite = disc;
+            Centre(tip.rectTransform, new Vector2(0f, size * 0.64f), new Vector2(size * 0.16f, size * 0.16f));
+            Image body = Box("Body", root, bodyColor);
+            body.sprite = disc;
+            Centre(body.rectTransform, Vector2.zero, new Vector2(size, size * 0.9f));
+            if (!collected) return root;
+
+            for (int i = 0; i < alien.Eyes; i++)
+            {
+                float x = (i - (alien.Eyes - 1) * 0.5f) * size * 0.27f;
+                Image eye = Box("Eye", root, Palette.Paper);
+                eye.sprite = disc;
+                Centre(eye.rectTransform, new Vector2(x, size * 0.1f), new Vector2(size * 0.22f, size * 0.26f));
+                Image pupil = Box("Pupil", root, Palette.Pencil);
+                pupil.sprite = disc;
+                Centre(pupil.rectTransform, new Vector2(x, size * 0.08f), new Vector2(size * 0.1f, size * 0.12f));
+            }
+            Image mouth = Box("Mouth", root, Palette.Pencil);
+            mouth.sprite = disc;
+            Centre(mouth.rectTransform, new Vector2(0f, -size * 0.2f), new Vector2(size * 0.2f, size * 0.07f));
+            return root;
+        }
+
+        static void Centre(RectTransform rt, Vector2 position, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = position;
+            rt.sizeDelta = size;
+        }
+
         static Sprite MakeIcon(System.Func<float, float, bool> inside)
         {
             const int size = 128;
