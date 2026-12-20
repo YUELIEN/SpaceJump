@@ -171,16 +171,33 @@ namespace SpaceJump.Tests
             _rules.energyMax = 100; // keep the boost out of this score check
             _runner.Tick(1.0);
             ActiveEvent group = _runner.Active[0];
-            for (int i = 0; i < 16; i++)
+            Assert.AreEqual(8, group.BeatHit.Length);
+            Assert.AreEqual(2 * _level.BeatInterval, group.BeatInterval, 1e-9); // one every other beat of the music
+            for (int i = 0; i < 8; i++)
             {
+                // Taking off on the beat is the hit; the landing a moment later only counts as a jump.
                 double beat = group.FirstBeatTime + i * group.BeatInterval;
                 _runner.Tick(beat);
-                _runner.OnMotion(MotionType.JumpLand, beat + 0.05);
+                _runner.OnMotion(MotionType.JumpStart, beat + 0.05);
+                _runner.OnMotion(MotionType.JumpLand, beat + 0.4);
             }
             _runner.Tick(group.WindowEnd + 0.1);
-            Assert.AreEqual(16, group.BeatsHit);
+            Assert.AreEqual(8, group.BeatsHit);
             Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(16 * (10 + 20), _score.Score);
+            Assert.AreEqual(8 * (10 + 40), _score.Score);
+        }
+
+        [Test]
+        public void BeatGroup_LandingOnTheBeat_IsNotAHit()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
+            _runner.Tick(1.0);
+            ActiveEvent group = _runner.Active[0];
+            double beat = group.FirstBeatTime;
+            _runner.Tick(beat);
+            _runner.OnMotion(MotionType.JumpStart, beat - 0.45);
+            _runner.OnMotion(MotionType.JumpLand, beat);
+            Assert.AreEqual(0, group.BeatsHit);
         }
 
         [Test]
@@ -189,11 +206,12 @@ namespace SpaceJump.Tests
             Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
             _runner.Tick(1.0);
             ActiveEvent group = _runner.Active[0];
-            for (int i = 0; i < 16; i++)
+            for (int i = 0; i < 8; i++)
             {
                 double offBeat = group.FirstBeatTime + (i + 0.5) * group.BeatInterval;
                 _runner.Tick(offBeat);
-                _runner.OnMotion(MotionType.JumpLand, offBeat);
+                _runner.OnMotion(MotionType.JumpStart, offBeat);
+                _runner.OnMotion(MotionType.JumpLand, offBeat + 0.3);
             }
             _runner.Tick(group.WindowEnd + 0.1);
             Assert.AreEqual(0, group.BeatsHit);

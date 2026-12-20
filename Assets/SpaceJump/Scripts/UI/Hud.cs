@@ -362,12 +362,6 @@ namespace SpaceJump.UI
 
             // Keyboard reminder, for when no camera is in use.
             _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　S 蹲下　W 舉手　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
-            // These three sit straight on the sky, which goes dark out in space: a paper edge keeps them readable.
-            foreach (TextMeshProUGUI label in new[] { _scoreText, _comboText, _timeText })
-            {
-                label.outlineWidth = 0.2f;
-                label.outlineColor = Palette.Paper;
-            }
             UiKit.Place(_timeText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(1200f, 36f));
 
             // The action prompt: a big icon and a few words, top centre.

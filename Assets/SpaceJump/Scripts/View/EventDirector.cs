@@ -388,7 +388,7 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// A meteor shower to the music: one meteor a beat, from the right and the left in turn,
+    /// A meteor shower to the music: one meteor every other beat, from the right and the left in turn,
     /// each timed to reach the target ring on its side exactly on its beat. Jump on the beat and
     /// the mecha throws the fist on that side and smashes it; miss the beat and that meteor
     /// knocks on the mecha's shoulder and tumbles away.
@@ -399,8 +399,8 @@ namespace SpaceJump.View
         const float Reach = 6.1f;        // as far out as a fist reaches: each meteor is here on its beat
         const float Shoulder = 3.9f;
         const float Size = 1.7f;
-        const int BeatsAhead = 4;        // how long before its beat a meteor comes into view
-        const float Tolerance = 0.22f;   // after this long past its beat, it has been missed
+        const int BeatsAhead = 2;        // how long before its moment a meteor comes into view: one in sight a side
+        const float Tolerance = 0.38f;   // after this long past its moment, it has been missed
         static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
         enum State { Waiting, Flying, Punched, Struck, Missed, Gone }
@@ -492,7 +492,9 @@ namespace SpaceJump.View
                         rock.Trail.Clear();
                         goto case State.Flying;
                     case State.Flying:
-                        rock.T.position = Place(rock, Reach + speed * (float)(beatTime - now));
+                        // In at speed, then hanging in the ring for the moment it can still be hit.
+                        float still = (float)(beatTime - now);
+                        rock.T.position = Place(rock, Reach + speed * (still > 0f ? still : still * 0.3f));
                         if (now > beatTime + Tolerance)
                         {
                             rock.State = State.Missed;
@@ -560,7 +562,7 @@ namespace SpaceJump.View
                     if (_rocks[i].Side != side || _rocks[i].State != State.Flying) continue;
                     until = Mathf.Min(until, Mathf.Abs((float)(Event.FirstBeatTime + i * interval - now)));
                 }
-                float near = 1f - Mathf.Clamp01(until / (float)(interval * 2.0));
+                float near = 1f - Mathf.Clamp01(until / 0.9f);
                 LineRenderer ring = _targets[k];
                 ring.gameObject.SetActive(!Resolved);
                 ring.transform.position = _mecha.PunchPoint(side);

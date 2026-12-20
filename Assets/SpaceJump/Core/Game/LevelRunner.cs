@@ -132,6 +132,8 @@ namespace SpaceJump.Game
             {
                 case MotionType.JumpStart:
                     foreach (ActiveEvent e in _active)
+                        if (e.Type == LevelEventType.BeatGroup) JudgeBeat(e, levelTime);
+                    foreach (ActiveEvent e in _active)
                     {
                         if (e.Type == LevelEventType.Meteor && InWindow(e, levelTime))
                         {
@@ -147,8 +149,7 @@ namespace SpaceJump.Game
                     for (int i = _active.Count - 1; i >= 0; i--)
                     {
                         ActiveEvent e = _active[i];
-                        if (e.Type == LevelEventType.BeatGroup) JudgeBeat(e, levelTime);
-                        else if (e.Type == LevelEventType.BlackHoleMonster && InWindow(e, levelTime))
+                        if (e.Type == LevelEventType.BlackHoleMonster && InWindow(e, levelTime))
                         {
                             e.Progress++;
                             MonsterProgress?.Invoke(e);
@@ -190,11 +191,11 @@ namespace SpaceJump.Game
                     double interval = _level.BeatInterval;
                     double start = Math.Round(def.time / interval) * interval;
                     e.StartTime = start;
-                    e.BeatInterval = interval;
+                    e.BeatInterval = interval * Math.Max(1, _rules.beatEvery);
                     e.FirstBeatTime = start + _rules.beatLeadIn * interval;
                     e.BeatHit = new bool[Math.Max(1, _rules.beatGroupBeats)];
                     e.WindowStart = e.FirstBeatTime - _rules.beatTolerance;
-                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * interval + _rules.beatTolerance;
+                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * e.BeatInterval + _rules.beatTolerance;
                     break;
                 }
                 case LevelEventType.BlackHoleMonster:

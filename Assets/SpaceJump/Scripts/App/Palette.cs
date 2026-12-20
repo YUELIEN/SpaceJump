@@ -43,22 +43,6 @@ namespace SpaceJump
         public static readonly Color EarthOcean = Hex("8494C8");
         public static readonly Color EarthLand = Hex("86C2B0");
 
-        // The sky the trip passes through, washed over the paper: day, high air, then deep space in
-        // three colours, and the Moon's silver at the end.
-        public static readonly Color SkyDay = Hex("BFE3F7");
-        public static readonly Color SkyHigh = Hex("6F9BE0");
-        public static readonly Color SpaceDeep = Hex("252B66");
-        public static readonly Color SpaceViolet = Hex("4A2572");
-        public static readonly Color SpaceTeal = Hex("15425F");
-        public static readonly Color MoonSky = Hex("E3E6EC");
-        public static readonly Color StarGold = Hex("FFE38A");
-        public static readonly Color StarBlue = Hex("9FD4FF");
-        public static readonly Color StarPink = Hex("FFB0D0");
-        public static readonly Color WashPink = Hex("E0559A");
-        public static readonly Color WashTeal = Hex("2FB5B0");
-        public static readonly Color WashBlue = Hex("4B7BE8");
-        public static readonly Color WashGold = Hex("F0A040");
-
         // Bright friends: the planets passed on the way and the aliens who join the escort.
         public static readonly Color Mint = Hex("8FE0C4");
         public static readonly Color MintDark = Hex("4FA98C");

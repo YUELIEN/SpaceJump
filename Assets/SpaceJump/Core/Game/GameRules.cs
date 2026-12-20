@@ -21,7 +21,7 @@ namespace SpaceJump.Game
         public int scoreMeteor = 50;
         public int scoreSatellite = 50;
         public int scoreAlien = 80;
-        public int scoreBeat = 20;
+        public int scoreBeat = 40;
         public int scoreMonster = 200;
 
         // Event windows (seconds)
@@ -32,11 +32,17 @@ namespace SpaceJump.Game
         public float alienWindow = 3f;
 
         // Beat jumping
-        public float beatTolerance = 0.2f;
+        // A group is a run of things to hit in time with the music, one every beatEvery beats.
+        // A hit is a take-off (not a landing) within the tolerance of its moment: the child is
+        // told to jump when the meteor reaches the ring, and that is what is judged.
+        public float beatTolerance = 0.25f;
+        /// <summary>Beats of music before the first one, to pick up the rhythm.</summary>
         public int beatLeadIn = 4;
-        public int beatGroupBeats = 16;
+        /// <summary>Beats of music from one to the next. At 110 bpm, 2 is one about every second.</summary>
+        public int beatEvery = 2;
+        public int beatGroupBeats = 8;
         public float beatGroupPass = 0.6f;
-        /// <summary>Seconds subtracted from a landing time before comparing it with the beat.</summary>
+        /// <summary>Seconds subtracted from a take-off time before comparing it with the beat: the camera sees it late.</summary>
         public float beatLatencyOffset = 0.1f;
 
         // Black hole monster
