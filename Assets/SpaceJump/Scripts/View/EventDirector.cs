@@ -22,7 +22,10 @@ namespace SpaceJump.View
         readonly List<EventActor> _leaving = new List<EventActor>();
         readonly List<LineRenderer> _beatRings = new List<LineRenderer>();
         ActiveEvent _beatGroup;
-        int _rescued;
+        readonly AlienActor.Fleet _fleet = new AlienActor.Fleet();
+        int _meteors, _aliens;
+        // Which side each lone meteor comes from, in turn: never the same side more than twice running.
+        static readonly float[] MeteorSides = { 1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f };
 
         public static EventDirector Create(Transform stage, GameFlow flow, AstronautView astronaut, MechaView mecha)
         {
@@ -66,9 +69,9 @@ namespace SpaceJump.View
             EventActor actor = null;
             switch (e.Type)
             {
-                case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e, _mecha); break;
+                case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e, _mecha, MeteorSides[_meteors++ % MeteorSides.Length]); break;
                 case LevelEventType.Satellite: actor = SatelliteActor.Create(_stage, e); break;
-                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha); break;
+                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha, _aliens++); break;
                 case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e); break;
                 case LevelEventType.BeatGroup:
                     _beatGroup = e;
@@ -88,16 +91,18 @@ namespace SpaceJump.View
                 foreach (LineRenderer ring in _beatRings) ring.gameObject.SetActive(false);
             }
 
+            _actors.TryGetValue(e, out EventActor actor);
             if (e.Success)
             {
                 _flow.Audio.Play(Sfx.Success);
                 _astronaut.Cheer();
                 Build.Burst(_astronaut.HeadPosition + Vector3.up * 0.5f, Palette.Glow, 22);
                 // The machine finishes the move the pilot started, so the near miss can be seen.
-                if (e.Type == LevelEventType.Meteor) _mecha.Punch(1f);
+                if (actor is MeteorActor meteor) _mecha.Punch(meteor.Side);
                 else if (e.Type == LevelEventType.Satellite) _mecha.Duck();
                 else _mecha.Cheer();
-                if (e.Type == LevelEventType.Alien) _rescued++;
+                // A rescued friend joins the ring of saucers round the mecha.
+                if (actor is AlienActor alien) alien.Join(_fleet);
             }
             else
             {
@@ -109,10 +114,10 @@ namespace SpaceJump.View
                 }
             }
 
-            if (_actors.TryGetValue(e, out EventActor actor))
+            if (actor != null)
             {
                 _actors.Remove(e);
-                actor.Resolve(e.Success, _flow.LevelTime, _rescued);
+                actor.Resolve(e.Success, _flow.LevelTime);
                 _leaving.Add(actor);
             }
         }
@@ -146,6 +151,7 @@ namespace SpaceJump.View
         {
             if (_runner == null) return;
             double now = _flow.LevelTime;
+            _fleet.Angle += AlienActor.OrbitSpeed * Time.deltaTime;
             foreach (EventActor actor in _actors.Values) actor.Tick(now);
             for (int i = _leaving.Count - 1; i >= 0; i--)
             {
@@ -198,18 +204,16 @@ namespace SpaceJump.View
         protected bool Success;
         protected double ResolvedAt;
         protected Vector3 ResolvedPos;
-        protected int Rescued;
 
         public abstract void Tick(double now);
         public virtual bool IsGone(double now) { return Resolved && now - ResolvedAt > 1.6; }
 
-        public void Resolve(bool success, double now, int rescued)
+        public void Resolve(bool success, double now)
         {
             Resolved = true;
             Success = success;
             ResolvedAt = now;
             ResolvedPos = transform.localPosition;
-            Rescued = rescued;
             OnResolved();
         }
 
@@ -227,7 +231,7 @@ namespace SpaceJump.View
 
     /// <summary>
     /// A meteor: a rock that falls out of the sky with a tail of fire and comes straight at the
-    /// mecha. Jump when the warning ring closes: the mecha throws its fist and the meteor is
+    /// mecha, from the right or from the left. Jump when the warning ring closes: the mecha throws its fist and the meteor is
     /// smashed to pieces. Miss, and it bumps the mecha's shoulder and bounces away.
     /// </summary>
     public sealed class MeteorActor : EventActor
@@ -240,19 +244,23 @@ namespace SpaceJump.View
         bool _struck, _smashed;
         double _struckAt;
         const float Radius = 0.85f;
-        const float StartAcross = 12.5f;   // off the right of the screen
+        const float StartAcross = 12.5f;   // off the side of the screen
         const float Reach = 6.1f;          // as far out as the fist reaches: it gets here as the window closes
         const float Shoulder = 3.75f;      // where it bumps the mecha if nothing stops it
         const float FallHeight = 5f;
         const float FallPart = 0.45f;      // the share of the run spent coming down
         static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
-        public static MeteorActor Create(Transform stage, ActiveEvent e, MechaView mecha)
+        /// <summary>The side of the screen it comes from: 1 for the right, -1 for the left.</summary>
+        public float Side { get; private set; }
+
+        public static MeteorActor Create(Transform stage, ActiveEvent e, MechaView mecha, float side)
         {
             MeteorActor a = Make<MeteorActor>(stage, "Meteor", e);
             a._mecha = mecha;
             a._stage = stage;
-            a.transform.localPosition = SpaceView.Beside(StartAcross, StageView.MeteorHeight + FallHeight);
+            a.Side = side;
+            a.transform.localPosition = SpaceView.Beside(side * StartAcross, StageView.MeteorHeight + FallHeight);
             a._ball = Build.Model(Shapes[Random.Range(0, Shapes.Length)], a.transform, Vector3.zero, 2.5f, new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f));
 
             // The tail: white-hot at the rock, cooling to copper and fading out.
@@ -293,7 +301,7 @@ namespace SpaceJump.View
                 // Coming down for the first part of the run, then level at the height of the fist.
                 float left = Mathf.Clamp01(1f - u / FallPart);
                 float y = StageView.MeteorHeight + FallHeight * left * left;
-                transform.localPosition = SpaceView.Beside(across, y);
+                transform.localPosition = SpaceView.Beside(Side * across, y);
                 float k = Mathf.Clamp01((float)((Event.WindowStart - now) / (Event.WindowStart - Event.StartTime)));
                 _warning.transform.localScale = Vector3.one * Mathf.Lerp(1.7f, 5.5f, k);
                 Color c = Palette.WithAlpha(Palette.Glow, Mathf.Lerp(1f, 0.3f, k));
@@ -310,12 +318,12 @@ namespace SpaceJump.View
                     if (_smashed) return;
                     if (!_struck)
                     {
-                        transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint(1f), Mathf.Clamp01(t / MechaView.PunchReach));
+                        transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint(Side), Mathf.Clamp01(t / MechaView.PunchReach));
                         if (t < MechaView.PunchReach) return;
                         // Contact. The rock goes white-hot and everything holds for an instant.
                         _struck = true;
                         _struckAt = now;
-                        Feel.Strike(transform.position - SpaceView.Across * (Radius * 0.7f), SpaceView.Across, 1f);
+                        Feel.Strike(transform.position - SpaceView.Across * (Side * Radius * 0.7f), SpaceView.Across * Side, 1f);
                         foreach (Renderer r in _ball.GetComponentsInChildren<Renderer>())
                         {
                             var white = new Material[r.sharedMaterials.Length];
@@ -334,13 +342,13 @@ namespace SpaceJump.View
                     const float hit = 0.28f;
                     if (t < hit)
                     {
-                        transform.localPosition = ResolvedPos - SpaceView.Across * ((Reach - Shoulder) * t / hit);
+                        transform.localPosition = ResolvedPos - SpaceView.Across * (Side * (Reach - Shoulder) * t / hit);
                     }
                     else
                     {
                         float b = t - hit;
-                        transform.localPosition = ResolvedPos - SpaceView.Across * (Reach - Shoulder)
-                            + SpaceView.Across * (4f * b) + Vector3.up * Mathf.Max(-2f, 3.2f * b - 3.6f * b * b);
+                        transform.localPosition = ResolvedPos - SpaceView.Across * (Side * (Reach - Shoulder))
+                            + SpaceView.Across * (Side * 4f * b) + Vector3.up * Mathf.Max(-2f, 3.2f * b - 3.6f * b * b);
                         transform.localScale = Vector3.one * Mathf.Clamp01(1.3f - b);
                     }
                 }
@@ -353,7 +361,7 @@ namespace SpaceJump.View
             _smashed = true;
             _ball.gameObject.SetActive(false);
             _trail.emitting = false;
-            Shatter(_stage, transform.position, SpaceView.Across, 13, 1f);
+            Shatter(_stage, transform.position, SpaceView.Across * Side, 13, 1f);
         }
 
         /// <summary>
@@ -651,63 +659,118 @@ namespace SpaceJump.View
 
     /// <summary>
     /// A small alien in a wobbling flying saucer, waving for help. Raise a hand and the mecha
-    /// raises its arm: the alien hops out of the saucer and into the cockpit, where it joins the crew.
+    /// raises its arm: the saucer steadies, swoops down and joins the escort, circling the mecha
+    /// for the rest of the trip. Every friend rescued is one more saucer in the ring.
     /// </summary>
     public sealed class AlienActor : EventActor
     {
-        const float Outside = 2.1f;   // its size out in space, next to the mecha
-        const float Inside = 1.5f;    // and in the cockpit, next to the pilot
+        /// <summary>The ring of rescued saucers: how many are in it and how far round it has turned, in degrees.</summary>
+        public sealed class Fleet
+        {
+            public int Count;
+            public float Angle;
+        }
+
+        public const float OrbitSpeed = 62f;   // degrees a second
+        const float OrbitRadius = 4.3f;
+        const float OrbitHeight = 0.2f;        // round the mecha's waist: under its fists, clear of the cockpit window
+        const float Outside = 2.1f;            // its size while it waits to be waved in
+        const float InRing = 1.8f;             // and in the ring
+        const float JoinTime = 1.4f;
+        static readonly (Color body, Color belly)[] Colours =
+        {
+            (Palette.Copper, Palette.CopperDark), (Palette.Mint, Palette.MintDark),
+            (Palette.Rose, Palette.RoseDark), (Palette.Lemon, Palette.LemonDark), (Palette.Lilac, Palette.LilacDark),
+        };
 
         Transform _arm;
         Transform _saucer;
         MechaView _mecha;
-        Transform _stage;
-        bool _aboard;
-        Vector3 _hopFrom;
+        Fleet _fleet;
+        int _slot;
+        float _offset;       // where in the ring it is, in degrees ahead of the ring's own turning
+        Vector3 _centre, _joinFrom;
+        Color _colour;
 
-        public static AlienActor Create(Transform stage, ActiveEvent e, MechaView mecha)
+        public static AlienActor Create(Transform stage, ActiveEvent e, MechaView mecha, int number)
         {
             AlienActor a = Make<AlienActor>(stage, "Alien", e);
             a._mecha = mecha;
-            a._stage = stage;
             a.transform.localPosition = StageView.AlienGate;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
-            Build.Part(PrimitiveType.Sphere, "Body", a.transform, "Copper", Vector3.zero, new Vector3(0.46f, 0.42f, 0.44f));
-            Build.Part(PrimitiveType.Sphere, "Belly", a.transform, "CopperDark", new Vector3(0f, -0.07f, 0.08f), new Vector3(0.34f, 0.26f, 0.32f));
+            (Color body, Color belly) = Colours[number % Colours.Length];
+            a._colour = body;
+            Paint(Build.Part(PrimitiveType.Sphere, "Body", a.transform, "Copper", Vector3.zero, new Vector3(0.46f, 0.42f, 0.44f)), body);
+            Paint(Build.Part(PrimitiveType.Sphere, "Belly", a.transform, "CopperDark", new Vector3(0f, -0.07f, 0.08f), new Vector3(0.34f, 0.26f, 0.32f)), belly);
             Build.Part(PrimitiveType.Sphere, "EyeL", a.transform, "Glow", new Vector3(-0.09f, 0.06f, 0.19f), new Vector3(0.12f, 0.15f, 0.06f));
             Build.Part(PrimitiveType.Sphere, "EyeR", a.transform, "Glow", new Vector3(0.09f, 0.06f, 0.19f), new Vector3(0.12f, 0.15f, 0.06f));
-            Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.27f, 0f), new Vector3(0.03f, 0.08f, 0.03f));
+            Paint(Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.27f, 0f), new Vector3(0.03f, 0.08f, 0.03f)), belly);
             Build.Part(PrimitiveType.Sphere, "StalkTip", a.transform, "Glow", new Vector3(0f, 0.37f, 0f), Vector3.one * 0.09f);
             a._saucer = Build.Model("Ufo", a.transform, new Vector3(0f, -0.26f, 0f), 0.82f);
             a._arm = Build.Group("Arm", a.transform, new Vector3(0.2f, 0.02f, 0f));
-            Build.Part(PrimitiveType.Capsule, "ArmMesh", a._arm, "Copper", new Vector3(0.1f, 0.08f, 0f), new Vector3(0.08f, 0.12f, 0.08f), new Vector3(0f, 0f, -50f));
+            Paint(Build.Part(PrimitiveType.Capsule, "ArmMesh", a._arm, "Copper", new Vector3(0.1f, 0.08f, 0f), new Vector3(0.08f, 0.12f, 0.08f), new Vector3(0f, 0f, -50f)), body);
             return a;
+        }
+
+        static void Paint(Transform part, Color colour)
+        {
+            Build.SetColor(part.GetComponent<Renderer>(), colour);
+        }
+
+        /// <summary>Waved in: it takes the next place in the ring.</summary>
+        public void Join(Fleet fleet)
+        {
+            _fleet = fleet;
+            _slot = fleet.Count++;
         }
 
         protected override void OnResolved()
         {
-            _hopFrom = transform.position;
-            if (!Success) return;
-            // The empty saucer is left behind and flies itself home.
-            _saucer.SetParent(_stage, true);
-            _saucer.gameObject.AddComponent<FlyAway>();
+            if (!Success || _fleet == null) return;
+            // It enters the ring at the point nearest to where it is, then drifts round to its place.
+            _joinFrom = transform.position;
+            _centre = _mecha.transform.position;
+            Vector3 from = _joinFrom - _centre;
+            _offset = Mathf.Atan2(from.z, from.x) * Mathf.Rad2Deg - _fleet.Angle;
+
+            // A ribbon of its own colour behind it.
+            var trail = gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = Mats.Get("GlowFx");
+            trail.time = 0.55f;
+            trail.minVertexDistance = 0.08f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 0.3f), new Keyframe(1f, 0f));
+            trail.startColor = Palette.WithAlpha(_colour, 0.9f);
+            trail.endColor = Palette.WithAlpha(_colour, 0f);
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.receiveShadows = false;
         }
 
         public override void Tick(double now)
         {
-            float bob = Mathf.Sin((float)now * 4f) * 0.07f;
-            _arm.localEulerAngles = new Vector3(0f, 0f, Mathf.Sin((float)now * 11f) * 28f);
-            if (_aboard)
+            float bob = Mathf.Sin(Time.time * 4f) * 0.07f;
+            _arm.localEulerAngles = new Vector3(0f, 0f, Mathf.Sin(Time.time * 11f) * 28f);
+            _saucer.Rotate(0f, 140f * Time.deltaTime, 0f, Space.Self);
+
+            if (Resolved && Success && _fleet != null)
             {
-                // One of the crew now: bobbing at its post.
-                transform.localPosition = MechaView.Seat(Rescued - 1) + Vector3.up * (bob * 0.4f);
+                // In the ring, which follows the mecha a moment behind wherever it jumps to.
+                float dt = Time.deltaTime;
+                _centre = Vector3.Lerp(_centre, _mecha.transform.position, 1f - Mathf.Exp(-6f * dt));
+                _offset = Mathf.MoveTowardsAngle(_offset, 360f * _slot / _fleet.Count, 50f * dt);
+                float a = (_fleet.Angle + _offset) * Mathf.Deg2Rad;
+                Vector3 place = _centre + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * OrbitRadius
+                    + Vector3.up * (OrbitHeight + Mathf.Sin(Time.time * 2.3f + _slot * 2f) * 0.22f);
+                float join = Mathf.Clamp01((float)(now - ResolvedAt) / JoinTime);
+                join = join * join * (3f - 2f * join);
+                transform.position = Vector3.Lerp(_joinFrom, place, join) + Vector3.up * (Mathf.Sin(join * Mathf.PI) * 0.8f);
+                transform.localScale = Vector3.one * Mathf.Lerp(Outside, InRing, join);
+                // Banking into the turn.
+                transform.localEulerAngles = new Vector3(Mathf.Sin(Time.time * 3f + _slot) * 4f, 225f, Mathf.Cos(a) * 10f);
                 return;
             }
 
-            // The saucer spins, and wobbles until its pilot has been waved in.
-            if (!(Resolved && Success)) _saucer.Rotate(0f, 140f * Time.deltaTime, 0f, Space.Self);
-            float wobble = Resolved && Success ? 0f : 9f;
-            transform.localEulerAngles = new Vector3(Mathf.Sin((float)now * 6f) * wobble, 225f, Mathf.Cos((float)now * 5f) * wobble);
+            // Out there on its own the saucer wobbles.
+            transform.localEulerAngles = new Vector3(Mathf.Sin((float)now * 6f) * 9f, 225f, Mathf.Cos((float)now * 5f) * 9f);
             if (!Resolved)
             {
                 float k = Mathf.Clamp01((float)((now - Event.StartTime) / 0.9));
@@ -717,48 +780,14 @@ namespace SpaceJump.View
                 return;
             }
 
+            // Nobody waved: it drifts back the way it came.
             float t = Mathf.Clamp01((float)(now - ResolvedAt) / 1.2f);
-            if (Success)
-            {
-                // A happy hop across to the cockpit, wherever the mecha has got to by then.
-                Vector3 seat = _mecha.Cockpit.TransformPoint(MechaView.Seat(Rescued - 1));
-                Vector3 p = Vector3.Lerp(_hopFrom, seat, t);
-                p.y += Mathf.Sin(t * Mathf.PI) * 1.6f;
-                transform.position = p;
-                transform.localScale = Vector3.one * Mathf.Lerp(Outside, Inside, t);
-                if (t >= 1f)
-                {
-                    _aboard = true;
-                    transform.SetParent(_mecha.Cockpit, false);
-                    transform.localEulerAngles = Vector3.zero;
-                    transform.localScale = Vector3.one * Inside;
-                    transform.localPosition = MechaView.Seat(Rescued - 1);
-                }
-            }
-            else
-            {
-                transform.localPosition = Vector3.Lerp(ResolvedPos, StageView.AlienGate, t) + Vector3.up * bob;
-                transform.localScale = Vector3.one * Outside * Mathf.Lerp(1f, 0.3f, t);
-            }
+            transform.localPosition = Vector3.Lerp(ResolvedPos, StageView.AlienGate, t) + Vector3.up * bob;
+            transform.localScale = Vector3.one * Outside * Mathf.Lerp(1f, 0.3f, t);
         }
 
-        // A rescued alien stays in the cockpit for the rest of the run.
+        // A rescued alien stays in the ring for the rest of the run.
         public override bool IsGone(double now) { return Resolved && !Success && now - ResolvedAt > 1.3; }
-    }
-
-    /// <summary>An empty saucer leaving: up, away to the left, and gone.</summary>
-    public sealed class FlyAway : MonoBehaviour
-    {
-        float _age;
-
-        void Update()
-        {
-            _age += Time.deltaTime;
-            transform.position += (Vector3.up * 3f - SpaceView.Across * 7f) * (Time.deltaTime * (0.4f + _age * 2f));
-            transform.Rotate(0f, 400f * Time.deltaTime, 0f, Space.Self);
-            transform.localScale *= Mathf.Clamp01(1f - Time.deltaTime * 0.9f);
-            if (_age > 1.6f) Destroy(gameObject);
-        }
     }
 
     /// <summary>

@@ -52,7 +52,8 @@ namespace SpaceJump.View
         {
             public Transform T;
             public float X, Y, Depth, Span, Factor, Spin, Phase;
-            public Renderer Twinkle;
+            public Renderer Sketch;
+            public bool Twinkles;
         }
 
         GameFlow _flow;
@@ -64,6 +65,8 @@ namespace SpaceJump.View
         MechaView _mecha;
         CinemachineImpulseSource _shake;
         MaterialPropertyBlock _block;
+        Scenery _scenery;
+        int _jumps;
 
         float _thrust, _kick, _travel;
         bool _launched, _landed;
@@ -79,6 +82,7 @@ namespace SpaceJump.View
             view._paper = stage.Find("Paper");
             view._paperBase = view._paper.localPosition;
             view._parked = new Vector3(0f, MechaView.FeetY - WorldRadius, 0f);
+            view._scenery = Scenery.Create(go.transform, view._paper.GetComponent<Renderer>());
             view.BuildSketches();
             view.BuildPlanets();
             view._shake = FindAnyObjectByType<CinemachineImpulseSource>();
@@ -100,6 +104,9 @@ namespace SpaceJump.View
         void OnJumpCounted(int points)
         {
             _kick = Mathf.Min(_kick + 0.35f, 0.8f);
+            // And a puff of colour under the feet, a different one each time.
+            Color[] pops = { Palette.StarGold, Palette.Mint, Palette.StarPink, Palette.StarBlue };
+            Build.Burst(_mecha.Feet, pops[_jumps++ % pops.Length], 12, 3.4f, 0.17f);
         }
 
         // ── Building ─────────────────────────────────────────────────────
@@ -142,7 +149,7 @@ namespace SpaceJump.View
                     {
                         T = quad.transform, X = Next(-16f, 16f), Y = Next(-span * 0.5f, span * 0.5f),
                         Depth = SketchDepth, Span = span, Factor = 1f, Phase = Next(0f, 6.28f),
-                        Twinkle = size < 1.6f ? r : null,
+                        Sketch = r, Twinkles = size < 1.6f,
                     });
                 }
             }
@@ -155,6 +162,16 @@ namespace SpaceJump.View
             AddPlanet("PlanetSmall", 0.95f, new Vector3(-20f, 40f, 10f), 8.3f, 2.2f, 7f);
             AddPlanet("PlanetSmall", 0.5f, new Vector3(30f, 200f, -25f), -3.2f, 24f, -9f);
 
+            // And more, in brighter colours, spaced out so that one is always going by.
+            Scenery.Recolour(AddPlanet("PlanetSaturn", 0.8f, new Vector3(-18f, 30f, 20f), 8.6f, 15f, 6f),
+                ("Suit", Palette.Lilac), ("Stone", Palette.LilacDark), ("MoonDark", Palette.LilacDark), ("Copper", Palette.StarGold), ("CopperDark", Palette.LemonDark));
+            Scenery.Recolour(AddPlanet("PlanetSmall", 1.35f, new Vector3(12f, 80f, -8f), -8.4f, -12f, -5f),
+                ("MeteorRock", Palette.Mint), ("CopperDark", Palette.MintDark));
+            Scenery.Recolour(AddPlanet("PlanetSmall", 0.8f, new Vector3(-22f, 10f, 14f), 9.3f, -23f, 8f),
+                ("MeteorRock", Palette.Rose), ("CopperDark", Palette.RoseDark));
+            Scenery.Recolour(AddPlanet("PlanetSaturn", 0.62f, new Vector3(20f, 120f, 26f), -9.8f, -30f, -7f),
+                ("Suit", Palette.Lemon), ("Stone", Palette.LemonDark), ("MoonDark", Palette.LemonDark), ("Copper", Palette.Rose), ("CopperDark", Palette.RoseDark));
+
             _earth = Build.Model("PlanetEarth", transform, _parked, WorldRadius, new Vector3(-28f, 140f, 12f));
             _moon = Build.Model("PlanetMoon", transform, _parked, WorldRadius, new Vector3(15f, 60f, -20f));
             foreach (Transform world in new[] { _earth, _moon })
@@ -163,12 +180,13 @@ namespace SpaceJump.View
             _moon.gameObject.SetActive(false);
         }
 
-        void AddPlanet(string model, float scale, Vector3 euler, float x, float y, float spin)
+        Transform AddPlanet(string model, float scale, Vector3 euler, float x, float y, float spin)
         {
             Transform t = Build.Model(model, transform, OnScreen(x, y, PlanetDepth), scale, euler);
             foreach (Renderer r in t.GetComponentsInChildren<Renderer>())
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _drifters.Add(new Drifter { T = t, X = x, Y = y, Depth = PlanetDepth, Span = 64f, Factor = 1.35f, Spin = spin });
+            return t;
         }
 
         // ── Every frame ──────────────────────────────────────────────────
@@ -215,6 +233,7 @@ namespace SpaceJump.View
                 if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.16f);
             }
 
+            _scenery.Tick(dt, CruiseSpeed * _thrust * dt, _thrust, flying || arrived, flying, boosting, t, total);
             UpdateSky(dt);
             UpdateWorlds(state, flying, arrived, t, total);
             UpdateEngines(state, flying, boosting);
@@ -229,11 +248,12 @@ namespace SpaceJump.View
                 if (d.Y < -d.Span * 0.5f) d.Y += d.Span;
                 d.T.position = OnScreen(d.X, d.Y, d.Depth);
                 if (d.Spin != 0f) d.T.Rotate(0f, d.Spin * Time.deltaTime, 0f, Space.Self);
-                if (d.Twinkle != null)
+                if (d.Sketch != null)
                 {
-                    float a = 0.62f + 0.3f * Mathf.Sin(Time.time * 1.7f + d.Phase);
+                    // Pencil does not show on a dark sky: the sketches give way to the bright stars.
+                    float a = (d.Twinkles ? 0.62f + 0.3f * Mathf.Sin(Time.time * 1.7f + d.Phase) : 1f) * (1f - _scenery.Darkness);
                     _block.SetColor("_BaseColor", new Color(1f, 1f, 1f, a));
-                    d.Twinkle.SetPropertyBlock(_block);
+                    d.Sketch.SetPropertyBlock(_block);
                 }
             }
 

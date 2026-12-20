@@ -16,9 +16,9 @@ namespace SpaceJump.View
     public sealed class Feel : MonoBehaviour
     {
         // Tunables, in one place.
-        const float StopSeconds = 0.075f;    // the freeze at full strength
-        const float ShakeAmount = 0.5f;
-        const float ZoomKick = 0.3f;         // how far the view closes in, in orthographic size
+        const float StopSeconds = 0.13f;     // the freeze at full strength
+        const float ShakeAmount = 0.95f;
+        const float ZoomKick = 0.42f;        // how far the view closes in, in orthographic size
         const float FlashAlpha = 0.2f;
 
         static Feel _instance;

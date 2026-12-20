@@ -362,6 +362,12 @@ namespace SpaceJump.UI
 
             // Keyboard reminder, for when no camera is in use.
             _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　S 蹲下　W 舉手　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
+            // These three sit straight on the sky, which goes dark out in space: a paper edge keeps them readable.
+            foreach (TextMeshProUGUI label in new[] { _scoreText, _comboText, _timeText })
+            {
+                label.outlineWidth = 0.2f;
+                label.outlineColor = Palette.Paper;
+            }
             UiKit.Place(_timeText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(1200f, 36f));
 
             // The action prompt: a big icon and a few words, top centre.
@@ -503,7 +509,7 @@ namespace SpaceJump.UI
             {
                 case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "擊碎隕石"); break;
                 case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
-                case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "幫飛碟上的外星朋友降落"); break;
+                case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "邀請外星朋友一起飛"); break;
                 case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著節拍跳！", "隕石進光圈就跳，擊碎它"); break;
                 case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把黑洞怪跳小"); break;
             }

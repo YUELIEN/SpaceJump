@@ -8,9 +8,10 @@ namespace SpaceJump.View
     ///
     /// The mecha stands in the middle facing the camera. Things that come at it travel straight
     /// across the screen, at the height of the part of the machine they are aimed at:
-    ///   meteors come in from the right at the height of its fist (jump, and it smashes them);
+    ///   meteors come in from either side at the height of its fists (jump, and it smashes them);
     ///   satellites come in from the left at head height (duck under them);
-    ///   aliens fly their saucers in at the top left, where the raised arm can reach;
+    ///   aliens fly their saucers in at the top left, where the raised arm can reach, and once
+    ///   waved in they circle the mecha as its escort;
     ///   the black hole monster floats at the right.
     /// </summary>
     public static class StageView

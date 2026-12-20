@@ -64,19 +64,6 @@ namespace SpaceJump.View
         /// <summary>Where the feet are now, in the world.</summary>
         public Vector3 Feet => transform.position + Vector3.up * FeetY;
 
-        /// <summary>Places for rescued friends: two beside the pilot, three up on the console.</summary>
-        public static Vector3 Seat(int index)
-        {
-            switch (index % 5)
-            {
-                case 0: return new Vector3(-1f, 0.3f, 0.08f);
-                case 1: return new Vector3(1f, 0.3f, 0.08f);
-                case 2: return new Vector3(0f, 0.86f, -1.34f);
-                case 3: return new Vector3(-0.6f, 0.86f, -1.2f);
-                default: return new Vector3(0.6f, 0.86f, -1.2f);
-            }
-        }
-
         public static MechaView Create(Transform parent, MotionDetector detector)
         {
             Transform root = Build.Model("Mecha", parent, Vector3.zero, 1f, new Vector3(0f, 225f, 0f)); // facing the camera
