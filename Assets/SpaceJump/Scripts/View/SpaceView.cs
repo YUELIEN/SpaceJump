@@ -405,8 +405,8 @@ namespace SpaceJump.View
             float approach = Smooth((t - 6f) / (total - 16f));
             // Nearer than the planets going by, which pass behind it.
             const float depth = PlanetDepth - 7f;
-            Vector3 pos = Vector3.Lerp(OnScreen(-10.4f, 2.2f, depth), OnScreen(-7.7f, 0.9f, depth), approach);
-            float size = Mathf.Lerp(0.22f, 1f, approach);
+            Vector3 pos = Vector3.Lerp(OnScreen(-10.4f, 2.2f, depth), OnScreen(-7.5f, 0.9f, depth), approach);
+            float size = Mathf.Lerp(0.2f, 0.88f, approach);   // its disc is four of its radii to either side
             bool visible = away && !arrived && t > 6f;
             _hole.Spin = 1f;
             if (landing)

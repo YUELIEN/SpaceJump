@@ -252,7 +252,7 @@ namespace SpaceJump.View
             ComboActor a = Make<ComboActor>(stage, "GravityLock", e);
             a.transform.localPosition = StageView.MonsterSpot + Vector3.up * 0.1f;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
-            a._hole = BlackHole.Create(a.transform, "Hole", 2.3f);
+            a._hole = BlackHole.Create(a.transform, "Hole", 2.5f);
             a._hole.transform.localScale = Vector3.one * 0.6f;
 
             int n = e.Moves.Length;
