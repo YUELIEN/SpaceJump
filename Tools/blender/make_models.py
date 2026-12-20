@@ -558,9 +558,18 @@ def make_mecha():
     t.lathe([(0, -0.95), (1.05, -0.95), (1.6, -0.2)], ["StoneDark", "StoneDark"], segments=48)
     t.lathe([(0, -1.08), (0.15, -1.08), (0.31, -1.42), (0.34, -1.42), (0.28, -1.15), (0.24, -0.94), (0, -0.94)],
             ["Glow", "CopperDark", "CopperDark", "CopperDark", "CopperDark", "CopperDark"], segments=28)
-    # Shoulder mounts.
+    # Shoulder mounts, and armour plates down the flanks.
     for side in (-1, 1):
-        t.box((0.34, 0.8, 0.8), "StoneDark", T(side * 1.7, 0.1, 2.3), bevel=0.06)
+        t.box((0.5, 1.1, 0.95), "StoneDark", T(side * 1.72, 0.1, 2.3), bevel=0.08)
+        t.box((0.16, 1.5, 1.25), "Suit", T(side * 1.68, 0.25, 1.15), bevel=0.05)
+        t.box((0.2, 1.2, 0.16), "Copper", T(side * 1.7, 0.25, 0.48), bevel=0.04)
+    # Hip armour: a plate at the front, one on each side, and a block the legs hang from.
+    t.box((2.1, 1.15, 0.5), "StoneDark", T(0, 0.02, -0.92), bevel=0.12)
+    t.box((0.78, 0.26, 0.74), "Suit", T(0, -1.2, -0.62) @ R("X", -24), bevel=0.07)
+    t.box((0.5, 0.3, 0.2), "Copper", T(0, -1.3, -0.4) @ R("X", -24), bevel=0.05)
+    for side in (-1, 1):
+        t.box((0.26, 1.2, 0.82), "Suit", T(side * 1.38, 0.02, -0.72) @ R("Y", side * 22), bevel=0.07)
+        t.box((0.3, 1.24, 0.16), "Copper", T(side * 1.53, 0.02, -1.08) @ R("Y", side * 22), bevel=0.05)
     # Two boosters on the back: small rockets, noses up above the shoulders.
     for side in (-1, 1):
         b = T(side * 1.22, 1.75, 0)
@@ -596,44 +605,62 @@ def make_mecha():
     h.sphere(0.1, "Glow", T(0, 0, 1.76), 2)
     for side in (-1, 1):
         h.lathe([(0, 0), (0.18, 0), (0.18, 0.12), (0, 0.12)], "CopperDark", T(side * 1.08, 0.1, 0.5) @ R("Y", 90 * side), 14)
+    for side in (-1, 1):
+        h.box((0.3, 0.62, 0.66), "Suit", R("Z", side * 38) @ T(0, -1.1, 0.4), bevel=0.08)
+        h.box((0.34, 0.66, 0.14), "Copper", R("Z", side * 38) @ T(0, -1.1, 0.8), bevel=0.04)
+    h.box((0.62, 0.28, 0.26), "Suit", T(0, -1.14, 0.2), bevel=0.07)
+    h.prism([(0.0, 0.95), (0.5, 1.1), (0.75, 1.75), (0.0, 1.5)], 0.1, "CopperDark", R("Z", 90), bevel=0.02)
     head = h.build((0, 0, 3.05))
     parts.append(head)
 
-    # ── Arms: shoulder, upper arm; elbow, forearm, fist ──
+    # ── Arms: armoured shoulder, upper arm; elbow, gauntlet, fist ──
     for name, side in (("L", -1), ("R", 1)):
         u = Model("UpperArm" + name)
-        u.sphere(0.5, "Copper", None, 3)
-        u.lathe([(0, -1.02), (0.3, -1.02), (0.32, -0.3), (0, -0.3)], ["StoneDark", "Suit", "Suit"], segments=24)
-        u.lathe([(0.315, -0.62), (0.35, -0.61), (0.35, -0.5), (0.315, -0.49)], "StoneDark", segments=24)
-        upper = u.build((side * 2.12, 0.1, 2.3))
+        u.sphere(0.44, "StoneDark", None, 3)
+        # The pauldron: a block over the joint with a copper plate sloping off the outside.
+        u.box((1.0, 1.25, 0.78), "Suit", T(side * 0.12, 0, 0.14), bevel=0.14)
+        u.box((1.04, 1.29, 0.14), "Copper", T(side * 0.12, 0, -0.16), bevel=0.04)
+        u.box((0.16, 1.05, 0.86), "Copper", T(side * 0.62, 0, 0.02) @ R("Y", side * 16), bevel=0.05)
+        u.box((0.5, 0.5, 0.12), "StoneDark", T(side * 0.1, 0, 0.56), bevel=0.04)
+        u.lathe([(0, -1.02), (0.27, -1.02), (0.27, -0.3), (0, -0.3)], ["StoneDark", "StoneDark", "StoneDark"], segments=20)
+        u.box((0.68, 0.72, 0.5), "Suit", T(0, 0, -0.66), bevel=0.09)
+        upper = u.build((side * 2.25, 0.1, 2.3))
         f = Model("Forearm" + name)
-        f.sphere(0.36, "StoneDark", None, 3)
-        f.lathe([(0, -1.0), (0.46, -1.0), (0.44, -0.86), (0.33, -0.12), (0, -0.12)], ["StoneDark", "Suit", "Suit", "Suit"], segments=24)
-        f.lathe([(0.445, -0.98), (0.5, -0.97), (0.5, -0.82), (0.445, -0.81)], "Copper", segments=24)
-        f.box((0.62, 0.62, 0.52), "StoneDark", T(0, 0, -1.26), bevel=0.11)
-        f.box((0.2, 0.3, 0.3), "StoneDark", T(-side * 0.36, -0.12, -1.2), bevel=0.06)
+        f.sphere(0.38, "StoneDark", None, 3)
+        f.box((0.9, 0.96, 0.98), "Suit", T(0, 0, -0.56), bevel=0.11)
+        f.box((0.96, 1.02, 0.16), "Copper", T(0, 0, -0.98), bevel=0.04)
+        f.box((0.16, 0.74, 0.86), "Copper", T(side * 0.48, 0, -0.5), bevel=0.05)
+        f.box((0.5, 0.14, 0.5), "StoneDark", T(0, -0.49, -0.5), bevel=0.04)
+        f.box((0.76, 0.76, 0.6), "StoneDark", T(0, 0, -1.34), bevel=0.13)
+        f.box((0.22, 0.34, 0.34), "StoneDark", T(-side * 0.44, -0.14, -1.26), bevel=0.07)
         for k in range(3):
-            f.box((0.17, 0.08, 0.3), "Pencil", T((k - 1) * 0.2, -0.31, -1.3), bevel=0.02)
-        fore = f.build((side * 2.12, 0.1, 1.2))
+            f.box((0.2, 0.08, 0.34), "Pencil", T((k - 1) * 0.24, -0.38, -1.38), bevel=0.02)
+        fore = f.build((side * 2.25, 0.1, 1.2))
         parts += [upper, fore]
 
-    # ── Legs: hip, thigh; knee, shin; boot. Thigh and shin are the same length, so a squat keeps the feet in place ──
+    # ── Legs: hip, armoured thigh; knee guard, greave; boot. Thigh and shin are the same length, so a squat keeps the feet in place ──
     for name, side in (("L", -1), ("R", 1)):
         g = Model("Thigh" + name)
         g.sphere(0.4, "StoneDark", None, 3)
-        g.lathe([(0, -0.78), (0.33, -0.78), (0.36, -0.12), (0, -0.12)], ["StoneDark", "Suit", "Suit"], segments=24)
-        thigh = g.build((side * 0.72, 0.0, -0.9))
+        g.lathe([(0, -0.78), (0.28, -0.78), (0.28, -0.12), (0, -0.12)], ["StoneDark", "StoneDark", "StoneDark"], segments=20)
+        g.box((0.74, 0.8, 0.52), "Suit", T(0, -0.03, -0.42), bevel=0.1)
+        g.box((0.5, 0.14, 0.36), "Copper", T(0, -0.42, -0.42), bevel=0.04)
+        thigh = g.build((side * 0.8, 0.0, -0.9))
         k = Model("Shin" + name)
-        k.sphere(0.37, "Copper", None, 3)
-        k.lathe([(0, -0.78), (0.5, -0.78), (0.47, -0.6), (0.34, -0.1), (0, -0.1)], ["StoneDark", "Suit", "Suit", "Suit"], segments=24)
-        k.lathe([(0.48, -0.76), (0.53, -0.75), (0.53, -0.62), (0.48, -0.61)], "Copper", segments=24)
-        shin = k.build((side * 0.72, 0.0, -1.7))
+        k.sphere(0.36, "StoneDark", None, 3)
+        k.box((0.56, 0.3, 0.52), "Copper", T(0, -0.34, 0.04) @ R("X", 12), bevel=0.09)
+        k.box((0.72, 0.78, 0.44), "Suit", T(0, 0, -0.3), bevel=0.09)
+        k.box((0.92, 1.0, 0.36), "Suit", T(0, 0.02, -0.6), bevel=0.1)
+        k.box((0.98, 1.06, 0.12), "Copper", T(0, 0.02, -0.74), bevel=0.04)
+        k.box((0.3, 0.16, 0.5), "StoneDark", T(0, 0.5, -0.42), bevel=0.05)
+        shin = k.build((side * 0.8, 0.0, -1.7))
         b = Model("Foot" + name)
         b.sphere(0.3, "StoneDark", None, 2)
-        b.box((0.78, 1.12, 0.32), "StoneDark", T(0, -0.16, -0.12), bevel=0.09)
-        b.box((0.8, 0.3, 0.2), "Copper", T(0, -0.62, -0.16), bevel=0.05)
+        b.box((0.94, 1.34, 0.34), "StoneDark", T(0, -0.18, -0.13), bevel=0.1)
+        b.box((0.96, 0.36, 0.24), "Copper", T(0, -0.74, -0.17), bevel=0.06)
+        b.box((0.66, 0.3, 0.26), "Suit", T(0, 0.5, -0.06), bevel=0.07)
         b.lathe([(0, -0.3), (0.2, -0.3), (0.2, -0.26), (0, -0.26)], "Glow", T(0, -0.1, 0), 14)
-        foot = b.build((side * 0.72, 0.0, -2.5))
+        foot = b.build((side * 0.8, 0.0, -2.5))
         parts += [thigh, shin, foot]
     return parts
 
