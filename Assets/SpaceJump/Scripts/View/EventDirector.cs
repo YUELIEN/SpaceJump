@@ -66,7 +66,7 @@ namespace SpaceJump.View
             EventActor actor = null;
             switch (e.Type)
             {
-                case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e); break;
+                case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e, _mecha); break;
                 case LevelEventType.Satellite: actor = SatelliteActor.Create(_stage, e); break;
                 case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha); break;
                 case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e); break;
@@ -93,7 +93,7 @@ namespace SpaceJump.View
                 _astronaut.Cheer();
                 Build.Burst(_astronaut.HeadPosition + Vector3.up * 0.5f, Palette.Glow, 22);
                 // The machine finishes the move the pilot started, so the near miss can be seen.
-                if (e.Type == LevelEventType.Meteor) _mecha.Hop();
+                if (e.Type == LevelEventType.Meteor) _mecha.Punch();
                 else if (e.Type == LevelEventType.Satellite) _mecha.Duck();
                 else _mecha.Cheer();
                 if (e.Type == LevelEventType.Alien) _rescued++;
@@ -223,22 +223,30 @@ namespace SpaceJump.View
 
     /// <summary>
     /// A meteor: a rock that falls out of the sky with a tail of fire and comes straight at the
-    /// mecha's feet. Jump when the warning ring closes, and it passes underneath.
+    /// mecha. Jump when the warning ring closes: the mecha throws its fist and the meteor is
+    /// smashed to pieces. Miss, and it bumps the mecha's shoulder and bounces away.
     /// </summary>
     public sealed class MeteorActor : EventActor
     {
         Transform _ball;
+        TrailRenderer _trail;
         LineRenderer _warning;
+        MechaView _mecha;
+        Transform _stage;
+        bool _smashed;
         const float Radius = 0.85f;
         const float StartAcross = 12.5f;   // off the right of the screen
-        const float Contact = 2.05f;       // where it would touch the feet
+        const float Reach = 6.1f;          // as far out as the fist reaches: it gets here as the window closes
+        const float Shoulder = 3.75f;      // where it bumps the mecha if nothing stops it
         const float FallHeight = 5f;
         const float FallPart = 0.45f;      // the share of the run spent coming down
         static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
-        public static MeteorActor Create(Transform stage, ActiveEvent e)
+        public static MeteorActor Create(Transform stage, ActiveEvent e, MechaView mecha)
         {
             MeteorActor a = Make<MeteorActor>(stage, "Meteor", e);
+            a._mecha = mecha;
+            a._stage = stage;
             a.transform.localPosition = SpaceView.Beside(StartAcross, StageView.MeteorHeight + FallHeight);
             a._ball = Build.Model(Shapes[Random.Range(0, Shapes.Length)], a.transform, Vector3.zero, 2.5f, new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f));
 
@@ -255,6 +263,7 @@ namespace SpaceJump.View
             trail.colorGradient = gradient;
             trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             trail.receiveShadows = false;
+            a._trail = trail;
 
             // A ring under the mecha's feet that closes when it is time to jump.
             a._warning = Build.Ring("Warning", stage, "GlowFx", 1f, 0.1f);
@@ -270,13 +279,13 @@ namespace SpaceJump.View
         public override void Tick(double now)
         {
             double travel = Event.WindowEnd - Event.StartTime;
-            float speed = (StartAcross - Contact) / (float)travel;
+            float speed = (StartAcross - Reach) / (float)travel;
 
             if (!Resolved)
             {
                 float u = Mathf.Clamp01((float)((now - Event.StartTime) / travel));
-                float across = Mathf.Max(Contact, StartAcross - speed * (float)(now - Event.StartTime));
-                // Coming down for the first part of the run, then level at the height of the feet.
+                float across = Mathf.Max(Reach, StartAcross - speed * (float)(now - Event.StartTime));
+                // Coming down for the first part of the run, then level at the height of the fist.
                 float left = Mathf.Clamp01(1f - u / FallPart);
                 float y = StageView.MeteorHeight + FallHeight * left * left;
                 transform.localPosition = SpaceView.Beside(across, y);
@@ -292,17 +301,79 @@ namespace SpaceJump.View
                 float t = (float)(now - ResolvedAt);
                 if (Success)
                 {
-                    // On underneath the jumping mecha and away off the left.
-                    transform.localPosition = ResolvedPos - SpaceView.Across * (speed * 2.6f * t);
+                    // It flies on into the fist that is coming out to meet it, and breaks there.
+                    if (_smashed) return;
+                    transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint, Mathf.Clamp01(t / MechaView.PunchReach));
+                    if (t >= MechaView.PunchReach) Smash();
                 }
                 else
                 {
-                    // A soft bounce back the way it came.
-                    transform.localPosition = ResolvedPos + SpaceView.Across * (3.4f * t) + Vector3.up * Mathf.Max(0f, 3.2f * t - 3.6f * t * t);
-                    transform.localScale = Vector3.one * Mathf.Clamp01(1.2f - t);
+                    // On into the shoulder, then a soft bounce back the way it came.
+                    const float hit = 0.28f;
+                    if (t < hit)
+                    {
+                        transform.localPosition = ResolvedPos - SpaceView.Across * ((Reach - Shoulder) * t / hit);
+                    }
+                    else
+                    {
+                        float b = t - hit;
+                        transform.localPosition = ResolvedPos - SpaceView.Across * (Reach - Shoulder)
+                            + SpaceView.Across * (4f * b) + Vector3.up * Mathf.Max(-2f, 3.2f * b - 3.6f * b * b);
+                        transform.localScale = Vector3.one * Mathf.Clamp01(1.3f - b);
+                    }
                 }
             }
             _ball.Rotate(Vector3.Cross(SpaceView.Across, Vector3.up), speed / Radius * Mathf.Rad2Deg * Time.deltaTime, Space.World);
+        }
+
+        // The rock goes to pieces: shards thrown back the way it came, sparks, and a thump.
+        void Smash()
+        {
+            _smashed = true;
+            Vector3 at = transform.position;
+            _ball.gameObject.SetActive(false);
+            _trail.emitting = false;
+            for (int i = 0; i < 11; i++)
+            {
+                Vector3 euler = new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f));
+                Transform shard = Build.Model(Shapes[Random.Range(0, Shapes.Length)], _stage, at + Random.insideUnitSphere * 0.45f, Random.Range(0.6f, 1.3f), euler);
+                // Away from the fist, fanned out up and down and a little toward and away from the camera.
+                Vector3 dir = SpaceView.Across * Random.Range(0.5f, 1.6f) + Vector3.up * Random.Range(-1f, 1.3f)
+                    + Vector3.Cross(SpaceView.Across, Vector3.up) * Random.Range(-0.7f, 0.7f);
+                shard.gameObject.AddComponent<Shard>().Throw(dir.normalized * Random.Range(4.5f, 9f));
+            }
+            Build.Burst(at, Palette.Glow, 60, 8f, 0.34f);
+            Build.Burst(at, Palette.Copper, 34, 5f, 0.2f);
+            Build.Burst(at, Palette.MeteorRock, 30, 4f, 0.24f);
+            var shake = FindAnyObjectByType<Unity.Cinemachine.CinemachineImpulseSource>();
+            if (shake != null) shake.GenerateImpulse(SpaceView.Across * 0.16f);
+        }
+    }
+
+    /// <summary>A piece of a smashed meteor: thrown, tumbling, shrinking away to nothing.</summary>
+    public sealed class Shard : MonoBehaviour
+    {
+        const float Life = 1.0f;
+        Vector3 _velocity, _spin;
+        float _age, _size;
+
+        public void Throw(Vector3 velocity)
+        {
+            _velocity = velocity;
+            _spin = Random.insideUnitSphere * 540f;
+            _size = transform.localScale.x;
+        }
+
+        void Update()
+        {
+            float dt = Time.deltaTime;
+            _age += dt;
+            if (_age >= Life) { Destroy(gameObject); return; }
+            _velocity *= Mathf.Clamp01(1f - 1.2f * dt);
+            transform.position += _velocity * dt;
+            transform.Rotate(_spin * dt, Space.World);
+            float k = _age / Life;
+            transform.localScale = Vector3.one * _size * (1f - k * k);
         }
     }
 

@@ -501,7 +501,7 @@ namespace SpaceJump.UI
             _promptRoot.gameObject.SetActive(true);
             switch (e.Type)
             {
-                case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "隕石掉下來了"); break;
+                case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "擊碎隕石"); break;
                 case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
                 case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "幫飛碟上的外星朋友降落"); break;
                 case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著跳！", "光圈碰到腳就跳"); break;
@@ -527,7 +527,7 @@ namespace SpaceJump.UI
             {
                 string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪變成星星了！"
                     : e.Type == LevelEventType.Alien ? "救到朋友了！"
-                    : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : "漂亮！";
+                    : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
                 Pop(word + "　<size=70%>+" + e.PointsGained + "</size>", Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 84f : 100f, 0.9f);
             }
             else
