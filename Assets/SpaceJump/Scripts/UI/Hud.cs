@@ -55,6 +55,8 @@ namespace SpaceJump.UI
 
         // In-game
         Image _energyFill;
+        RectTransform _journeyMarker;
+        const float JourneyHalf = 270f;
         RectTransform _energyBar;
         TextMeshProUGUI _energyLabel, _jumpCount, _scoreText, _comboText, _promptText, _promptSub, _timeText;
         Image _promptIcon;
@@ -185,6 +187,9 @@ namespace SpaceJump.UI
             UiKit.Place((RectTransform)start.transform, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(360f, 110f));
             start.GetComponentInChildren<TextMeshProUGUI>().fontSize = 60f;
 
+            // The hint sits over the Earth, so it gets a strip of paper to stay readable.
+            Image promptBg = UiKit.Box("PromptBg", _home.transform, Palette.WithAlpha(Palette.Paper, 0.88f));
+            UiKit.Place(promptBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 84f), new Vector2(420f, 54f));
             _homePrompt = UiKit.Label("Prompt", _home.transform, "按 Enter 或點「開始」", 34f, Palette.StoneDark);
             UiKit.Place(_homePrompt.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(900f, 46f));
             _homeBest = UiKit.Label("Best", _home.transform, "", 34f, Palette.StoneDark, TextAlignmentOptions.TopRight);
@@ -303,7 +308,7 @@ namespace SpaceJump.UI
             // Energy bar, top left.
             Image energyBg = UiKit.Box("Energy", _play.transform, Palette.WithAlpha(Palette.Paper, 0.85f));
             _energyBar = UiKit.Place(energyBg.rectTransform, new Vector2(0f, 1f), new Vector2(50f, -44f), new Vector2(480f, 96f));
-            _energyLabel = UiKit.Label("Label", energyBg.transform, "能量", 32f, Palette.StoneDark, TextAlignmentOptions.Left);
+            _energyLabel = UiKit.Label("Label", energyBg.transform, "火箭能量", 32f, Palette.StoneDark, TextAlignmentOptions.Left);
             UiKit.Place(_energyLabel.rectTransform, new Vector2(0f, 1f), new Vector2(22f, -8f), new Vector2(430f, 40f));
             Image track = UiKit.Box("Track", energyBg.transform, Palette.WithAlpha(Palette.StoneDark, 0.3f));
             UiKit.Place(track.rectTransform, new Vector2(0f, 0f), new Vector2(22f, 16f), new Vector2(436f, 26f));
@@ -330,7 +335,31 @@ namespace SpaceJump.UI
             _comboText.rectTransform.pivot = new Vector2(0f, 0.5f);
             _comboText.rectTransform.anchoredPosition = new Vector2(56f, -180f);
 
-            // Level progress: a thin line along the bottom.
+            // The journey from the Earth to the Moon, along the bottom.
+            RectTransform journey = UiKit.Rect("Journey", _play.transform);
+            UiKit.Place(journey, new Vector2(0.5f, 0f), new Vector2(0f, 66f), new Vector2(700f, 70f));
+            Image line = UiKit.Box("Line", journey, Palette.WithAlpha(Palette.StoneDark, 0.45f));
+            UiKit.Place(line.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(JourneyHalf * 2f, 5f));
+            line.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            line.rectTransform.anchoredPosition = Vector2.zero;
+            foreach ((string picture, float x) in new[] { ("PlanetEarth", -JourneyHalf - 44f), ("PlanetMoon", JourneyHalf + 44f) })
+            {
+                RectTransform end = UiKit.Rect(picture, journey);
+                end.anchorMin = end.anchorMax = end.pivot = new Vector2(0.5f, 0.5f);
+                end.anchoredPosition = new Vector2(x, 0f);
+                end.sizeDelta = new Vector2(66f, 66f);
+                var raw = end.gameObject.AddComponent<RawImage>();
+                raw.texture = Resources.Load<Texture2D>("Sky/" + picture);
+                raw.raycastTarget = false;
+            }
+            Image marker = UiKit.Box("Marker", journey, Palette.Copper);
+            marker.sprite = UiKit.ArrowIcon(true);
+            _journeyMarker = marker.rectTransform;
+            _journeyMarker.anchorMin = _journeyMarker.anchorMax = _journeyMarker.pivot = new Vector2(0.5f, 0.5f);
+            _journeyMarker.sizeDelta = new Vector2(40f, 40f);
+            _journeyMarker.localEulerAngles = new Vector3(0f, 0f, -90f);
+
+            // Keyboard reminder, for when no camera is in use.
             _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　S 蹲下　W 舉手　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
             UiKit.Place(_timeText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(1200f, 36f));
 
@@ -471,11 +500,11 @@ namespace SpaceJump.UI
             _promptRoot.gameObject.SetActive(true);
             switch (e.Type)
             {
-                case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "隕石滾過來了"); break;
+                case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "隕石掉下來了"); break;
                 case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
-                case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "跟外星朋友打招呼"); break;
+                case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "幫飛碟上的外星朋友降落"); break;
                 case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著跳！", "光圈碰到腳就跳"); break;
-                case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", ""); break;
+                case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把黑洞怪跳小"); break;
             }
         }
 
@@ -665,7 +694,10 @@ namespace SpaceJump.UI
             max.x = Mathf.Lerp(max.x, Mathf.Clamp01(fill), 1f - Mathf.Exp(-12f * dt));
             _energyFill.rectTransform.anchorMax = max;
             _energyFill.color = _score.IsBoosting ? Color.Lerp(Palette.Copper, Palette.Glow, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 14f)) : Palette.Copper;
-            _energyLabel.text = _score.IsBoosting ? "能量全開！分數 ×2" : "能量";
+            _energyLabel.text = _score.IsBoosting ? "火箭全速！分數 ×2" : "火箭能量　跳越多飛越快";
+            // The journey: the marker travels from the Earth to the Moon as the level goes on.
+            float journey = Mathf.Clamp01((float)(_flow.LevelTime / Mathf.Max(1f, _flow.Level.duration)));
+            _journeyMarker.anchoredPosition = new Vector2(Mathf.Lerp(-JourneyHalf, JourneyHalf, journey), 0f);
             _energyBar.localScale = Vector3.one * (_score.IsBoosting ? 1f + 0.03f * Mathf.Sin(Time.unscaledTime * 14f) : 1f);
 
             _jumpCount.text = _score.JumpCount.ToString();

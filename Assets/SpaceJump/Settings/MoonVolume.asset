@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!114 &-3127958785938470092
+--- !u!114 &-3371092510244990954
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -41,11 +41,11 @@ MonoBehaviour:
   m_Name: MoonVolume
   m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.VolumeProfile
   components:
-  - {fileID: 4724988357400027518}
-  - {fileID: 4962868285512098490}
-  - {fileID: 1218240341597700458}
-  - {fileID: -3127958785938470092}
---- !u!114 &1218240341597700458
+  - {fileID: 3141029736708962880}
+  - {fileID: 6061496186372728767}
+  - {fileID: 2863455343335617372}
+  - {fileID: -3371092510244990954}
+--- !u!114 &2863455343335617372
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -73,7 +73,7 @@ MonoBehaviour:
   rounded:
     m_OverrideState: 1
     m_Value: 0
---- !u!114 &4724988357400027518
+--- !u!114 &3141029736708962880
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -113,7 +113,7 @@ MonoBehaviour:
   maxNits:
     m_OverrideState: 1
     m_Value: 1000
---- !u!114 &4962868285512098490
+--- !u!114 &6061496186372728767
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}

@@ -47,6 +47,7 @@ namespace SpaceJump
             Transform stage = StageView.BuildStage(null);
             Astronaut = AstronautView.Create(stage, Flow.Detector,
                 Data.Rewards.Color(Flow.Save.profile.astronaut_color).Material, Flow.Save.profile.accessory);
+            SpaceView.Create(stage, Flow);
             EventDirector.Create(stage, Flow, Astronaut);
             UsingCamera = false;
             if (!Flow.Save.settings.use_keyboard && CameraAvailable) SwitchSource(true);

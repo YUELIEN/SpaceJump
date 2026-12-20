@@ -56,6 +56,13 @@ namespace SpaceJump.EditorTools
             Lit("TrimIndigo", Palette.TrimIndigo, 0.2f, 0.45f);
             Lit("TrimWine", Palette.TrimWine, 0.2f, 0.45f);
 
+            // Planets and rocks: rough, so they read as stone next to the polished metal.
+            Lit("MeteorRock", Palette.MeteorRock, 0.15f, 0.22f);
+            Lit("MoonRock", Palette.MoonRock, 0f, 0.12f);
+            Lit("MoonDark", Palette.MoonDark, 0f, 0.1f);
+            Lit("EarthOcean", Palette.EarthOcean, 0f, 0.5f);
+            Lit("EarthLand", Palette.EarthLand, 0f, 0.15f);
+
             // White light: bright enough to bloom.
             Material glow = Lit("Glow", Palette.Glow, 0f, 0.3f);
             glow.EnableKeyword("_EMISSION");
@@ -74,6 +81,13 @@ namespace SpaceJump.EditorTools
             Material ink = Make("InkShadow", "Universal Render Pipeline/Unlit");
             ink.SetColor("_BaseColor", Color.white);
             MakeTransparent(ink);
+
+            // Pencil sketches on the paper: stars, constellations, comets.
+            Material sketch = Make("Sketch", "Universal Render Pipeline/Unlit");
+            sketch.SetColor("_BaseColor", Color.white);
+            MakeTransparent(sketch);
+            sketch.renderQueue = (int)RenderQueue.Transparent - 20;
+            EditorUtility.SetDirty(sketch);
 
             Material glowFx = Make("GlowFx", "Universal Render Pipeline/Particles/Unlit");
             glowFx.SetColor("_BaseColor", new Color(1.6f, 1.6f, 1.6f, 1f));
@@ -270,7 +284,7 @@ namespace SpaceJump.EditorTools
             cam.orthographic = true;
             cam.orthographicSize = PlaySize;
             cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 100f;
+            cam.farClipPlane = FarClip;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Palette.Paper;
             cam.transform.SetPositionAndRotation(camPos, isoRotation);
@@ -330,6 +344,8 @@ namespace SpaceJump.EditorTools
         }
 
         const float PlaySize = 5.2f;
+        // Far enough to take in the planets and the paper behind them.
+        const float FarClip = 170f;
         const float HomeSize = 6.8f;
 
         static CinemachineCamera MakeIsoCam(string name, Vector3 position, Quaternion rotation, float size, int priority)
@@ -341,7 +357,7 @@ namespace SpaceJump.EditorTools
             lens.ModeOverride = LensSettings.OverrideModes.Orthographic;
             lens.OrthographicSize = size;
             lens.NearClipPlane = 0.1f;
-            lens.FarClipPlane = 100f;
+            lens.FarClipPlane = FarClip;
             vcam.Lens = lens;
             vcam.Priority = priority;
             return vcam;

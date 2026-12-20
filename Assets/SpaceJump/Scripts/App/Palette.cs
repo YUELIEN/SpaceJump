@@ -35,6 +35,14 @@ namespace SpaceJump
         public static readonly Color TrimIndigo = Hex("4A5A9A");
         public static readonly Color TrimWine = Hex("8E3B4A");
 
+        // Space: the planets and rocks the ship flies past. Earth is a pale wash of the two cool trim
+        // colours, light enough that the pencil hatching leaves it alone.
+        public static readonly Color MeteorRock = Hex("8A5A3A");
+        public static readonly Color MoonRock = Hex("C6C6C3");
+        public static readonly Color MoonDark = Hex("ABADB0");
+        public static readonly Color EarthOcean = Hex("8494C8");
+        public static readonly Color EarthLand = Hex("86C2B0");
+
         // Light story.
         public static readonly Color KeyLight = Hex("FFF2DC");
         public static readonly Color AmbientSky = Hex("DCE3EA");

@@ -209,20 +209,41 @@ namespace SpaceJump.View
         }
     }
 
-    /// <summary>A copper ball rolling down the track. Jump when the warning ring closes.</summary>
+    /// <summary>
+    /// A meteor: a rock that falls out of the sky with a tail of fire, hits the end of the track
+    /// and tumbles along it. Jump when the warning ring closes.
+    /// </summary>
     public sealed class MeteorActor : EventActor
     {
         Transform _ball;
         LineRenderer _warning;
-        const float Radius = 0.34f;
+        bool _hitDeck;
+        const float Radius = 0.42f;
+        const float SkyX = 5.1f;        // where it starts, out beyond the deck
+        const float FallHeight = 3.1f;
+        const float FallPart = 0.4f;    // the share of the run spent falling
+        static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
         public static MeteorActor Create(Transform stage, ActiveEvent e)
         {
             MeteorActor a = Make<MeteorActor>(stage, "Meteor", e);
-            a.transform.localPosition = StageView.MeteorStart;
-            a._ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "Copper", Vector3.zero, Vector3.one * Radius * 2f);
-            Build.Part(PrimitiveType.Sphere, "Dent", a._ball, "CopperDark", new Vector3(0.2f, 0.25f, 0.2f), Vector3.one * 0.42f);
-            Build.Part(PrimitiveType.Sphere, "Dent2", a._ball, "CopperDark", new Vector3(-0.28f, -0.1f, 0.2f), Vector3.one * 0.3f);
+            a.transform.localPosition = new Vector3(SkyX, StageView.MeteorStart.y + FallHeight, 0f);
+            a._ball = Build.Model(Shapes[Random.Range(0, Shapes.Length)], a.transform, Vector3.zero, 1.25f, new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f));
+
+            // The tail: white-hot at the rock, cooling to copper and fading out.
+            var trail = a.gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = Mats.Get("GlowFx");
+            trail.time = 0.45f;
+            trail.minVertexDistance = 0.05f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 0.75f), new Keyframe(1f, 0f));
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Palette.Glow, 0f), new GradientColorKey(Palette.Copper, 0.35f), new GradientColorKey(Palette.CopperDark, 1f) },
+                new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0.6f, 0.4f), new GradientAlphaKey(0f, 1f) });
+            trail.colorGradient = gradient;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.receiveShadows = false;
+
             a._warning = Build.Ring("Warning", stage, "GlowFx", 1f, 0.07f);
             a._warning.transform.localPosition = new Vector3(0f, 0.08f, 0f);
             return a;
@@ -235,15 +256,33 @@ namespace SpaceJump.View
 
         public override void Tick(double now)
         {
-            float startX = StageView.MeteorStart.x;
+            float startX = SkyX;
             float contactX = 0.55f; // where it would touch the astronaut
             double travel = Event.WindowEnd - Event.StartTime;
             float speed = (startX - contactX) / (float)travel;
 
             if (!Resolved)
             {
+                float u = Mathf.Clamp01((float)((now - Event.StartTime) / travel));
                 float x = startX - speed * (float)(now - Event.StartTime);
-                transform.localPosition = new Vector3(Mathf.Max(contactX, x), StageView.MeteorStart.y, 0f);
+                // Falling for the first part of the run, then a small bounce as it meets the track.
+                float y = StageView.MeteorStart.y;
+                if (u < FallPart)
+                {
+                    float left = 1f - u / FallPart;
+                    y += FallHeight * left * left;
+                }
+                else
+                {
+                    if (!_hitDeck)
+                    {
+                        _hitDeck = true;
+                        Build.Burst(transform.position + Vector3.down * 0.2f, Palette.Glow, 14, 3f, 0.11f);
+                    }
+                    float b = (u - FallPart) / 0.22f;
+                    if (b < 1f) y += 0.32f * Mathf.Sin(b * Mathf.PI);
+                }
+                transform.localPosition = new Vector3(Mathf.Max(contactX, x), y, 0f);
                 // The ring closes on the astronaut's feet when it is time to jump, then stays bright.
                 float k = Mathf.Clamp01((float)((Event.WindowStart - now) / (Event.WindowStart - Event.StartTime)));
                 _warning.transform.localScale = Vector3.one * Mathf.Lerp(0.6f, 2.4f, k);
@@ -278,11 +317,9 @@ namespace SpaceJump.View
         {
             SatelliteActor a = Make<SatelliteActor>(stage, "Satellite", e);
             a.transform.localPosition = StageView.SatelliteStart;
-            Build.Part(PrimitiveType.Cube, "Hanger", a.transform, "CopperDark", new Vector3(0f, 0.25f, 0f), new Vector3(0.06f, 0.36f, 0.06f));
-            Build.Part(PrimitiveType.Cube, "Body", a.transform, "Copper", Vector3.zero, new Vector3(0.42f, 0.3f, 0.42f));
-            Build.Part(PrimitiveType.Cube, "PanelL", a.transform, "StoneDark", new Vector3(-0.62f, 0f, 0f), new Vector3(0.7f, 0.04f, 0.36f));
-            Build.Part(PrimitiveType.Cube, "PanelR", a.transform, "StoneDark", new Vector3(0.62f, 0f, 0f), new Vector3(0.7f, 0.04f, 0.36f));
-            Build.Part(PrimitiveType.Sphere, "Lens", a.transform, "Glow", new Vector3(0f, -0.02f, -0.22f), new Vector3(0.16f, 0.16f, 0.08f));
+            Build.Part(PrimitiveType.Cube, "Hanger", a.transform, "CopperDark", new Vector3(0f, 0.3f, 0f), new Vector3(0.06f, 0.3f, 0.06f));
+            // Solar wings across the rail, dish pointing the way it flies.
+            Build.Model("Satellite", a.transform, new Vector3(0f, -0.02f, 0f), 0.95f, new Vector3(0f, 180f, 0f));
             return a;
         }
 
@@ -316,10 +353,14 @@ namespace SpaceJump.View
         }
     }
 
-    /// <summary>A small alien floating out of the gate, waving for help. Raise a hand to greet it.</summary>
+    /// <summary>
+    /// A small alien in a wobbling flying saucer, out of the gate and waving for help.
+    /// Raise a hand to wave it in to land on the deck.
+    /// </summary>
     public sealed class AlienActor : EventActor
     {
         Transform _arm;
+        Transform _saucer;
 
         public static AlienActor Create(Transform stage, ActiveEvent e)
         {
@@ -332,6 +373,7 @@ namespace SpaceJump.View
             Build.Part(PrimitiveType.Sphere, "EyeR", a.transform, "Glow", new Vector3(0.09f, 0.06f, 0.19f), new Vector3(0.12f, 0.15f, 0.06f));
             Build.Part(PrimitiveType.Cylinder, "Stalk", a.transform, "CopperDark", new Vector3(0f, 0.27f, 0f), new Vector3(0.03f, 0.08f, 0.03f));
             Build.Part(PrimitiveType.Sphere, "StalkTip", a.transform, "Glow", new Vector3(0f, 0.37f, 0f), Vector3.one * 0.09f);
+            a._saucer = Build.Model("Ufo", a.transform, new Vector3(0f, -0.26f, 0f), 0.82f);
             a._arm = Build.Group("Arm", a.transform, new Vector3(0.2f, 0.02f, 0f));
             Build.Part(PrimitiveType.Capsule, "ArmMesh", a._arm, "Copper", new Vector3(0.1f, 0.08f, 0f), new Vector3(0.08f, 0.12f, 0.08f), new Vector3(0f, 0f, -50f));
             return a;
@@ -341,6 +383,10 @@ namespace SpaceJump.View
         {
             float bob = Mathf.Sin((float)now * 4f) * 0.07f;
             _arm.localEulerAngles = new Vector3(0f, 0f, Mathf.Sin((float)now * 11f) * 28f);
+            // The saucer spins, and wobbles until it has been waved in.
+            _saucer.Rotate(0f, 140f * Time.deltaTime, 0f, Space.Self);
+            float wobble = Resolved && Success ? 0f : 9f;
+            transform.localEulerAngles = new Vector3(Mathf.Sin((float)now * 6f) * wobble, 225f, Mathf.Cos((float)now * 5f) * wobble);
             if (!Resolved)
             {
                 float k = Mathf.Clamp01((float)((now - Event.StartTime) / 0.7));
@@ -354,7 +400,7 @@ namespace SpaceJump.View
                 if (Success)
                 {
                     // A happy hop over to the platform's front corner, where rescued friends gather.
-                    Vector3 seat = new Vector3(-2.2f + 0.5f * ((Rescued - 1) % 3), 0.28f, -2.6f);
+                    Vector3 seat = new Vector3(-2.75f + 0.95f * ((Rescued - 1) % 3), 0.44f, -2.7f);
                     Vector3 p = Vector3.Lerp(ResolvedPos, seat, t);
                     p.y += Mathf.Sin(t * Mathf.PI) * 1.2f;
                     transform.localPosition = p;
@@ -378,6 +424,7 @@ namespace SpaceJump.View
     public sealed class MonsterActor : EventActor
     {
         Transform _rings;
+        Transform _disc;
 
         public static MonsterActor Create(Transform stage, ActiveEvent e)
         {
@@ -391,6 +438,12 @@ namespace SpaceJump.View
                 Build.Part(PrimitiveType.Sphere, "Pupil", a.transform, "Pencil", new Vector3(0.24f * side, 0.1f, 0.73f), new Vector3(0.15f, 0.18f, 0.06f));
             }
             Build.Part(PrimitiveType.Sphere, "Mouth", a.transform, "Pencil", new Vector3(0f, -0.2f, 0.7f), new Vector3(0.2f, 0.09f, 0.08f));
+            // The swirl of dust and light a black hole pulls round itself.
+            Transform tilt = Build.Group("DiscTilt", a.transform);
+            tilt.localEulerAngles = new Vector3(-24f, 0f, 14f);
+            a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.75f);
+            foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             a._rings = Build.Group("Rings", a.transform);
             LineRenderer r1 = Build.Ring("RingA", a._rings, "CopperLine", 1.05f, 0.07f);
             r1.transform.localEulerAngles = new Vector3(18f, 0f, 8f);
@@ -408,6 +461,7 @@ namespace SpaceJump.View
             float size = Mathf.Lerp(1f, 0.28f, progress) * appear;
             float bob = Mathf.Sin((float)now * 2.2f) * 0.12f;
             _rings.Rotate(0f, 80f * Time.deltaTime, 0f, Space.Self);
+            _disc.Rotate(0f, -150f * Time.deltaTime, 0f, Space.Self);
 
             if (!Resolved)
             {

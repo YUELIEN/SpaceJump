@@ -46,6 +46,34 @@ namespace SpaceJump.View
             return t;
         }
 
+        /// <summary>
+        /// A model made in Blender (Resources/SpaceModels). Its material slots are named after
+        /// the game's materials, which are swapped in here so the whole scene shares one set.
+        /// </summary>
+        public static Transform Model(string name, Transform parent, Vector3 localPos, float scale = 1f, Vector3 localEuler = default)
+        {
+            var prefab = Resources.Load<GameObject>("SpaceModels/" + name);
+            if (prefab == null)
+            {
+                Debug.LogError("Missing model: Resources/SpaceModels/" + name);
+                return Group(name, parent, localPos);
+            }
+            GameObject go = Object.Instantiate(prefab, parent, false);
+            go.name = name;
+            Transform t = go.transform;
+            t.localPosition = localPos;
+            t.localEulerAngles = localEuler;
+            t.localScale = Vector3.one * scale;
+            foreach (Renderer r in go.GetComponentsInChildren<Renderer>())
+            {
+                Material[] mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] != null) mats[i] = Mats.Get(mats[i].name.Replace(" (Instance)", ""));
+                r.sharedMaterials = mats;
+            }
+            return t;
+        }
+
         /// <summary>A closed circle drawn with a LineRenderer, lying flat (XZ plane) in local space.</summary>
         public static LineRenderer Ring(string name, Transform parent, string material, float radius, float width, int segments = 64)
         {

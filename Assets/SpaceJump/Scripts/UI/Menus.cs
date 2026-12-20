@@ -135,17 +135,20 @@ namespace SpaceJump.UI
         void FillPlanets()
         {
             Clear(_planetRoot);
-            Sprite disc = UiKit.DiscIcon();
             LevelProgress moon = _flow.Save.Level("moon");
             string[] names = { "月球", "火星", "土星環", "黑洞" };
-            Color[] colors = { Palette.Stone, Palette.Copper, Palette.CopperDark, Palette.Pencil };
+            string[] pictures = { "PlanetMoon", "PlanetSmall", "PlanetSaturn", "CardBlackHole" };
             for (int i = 0; i < names.Length; i++)
             {
                 bool open = i == 0;
                 RectTransform card = Card(names[i], _planetRoot, new Vector2((i - 1.5f) * 430f, -10f), new Vector2(390f, 540f));
-                Image planet = UiKit.Box("Planet", card, open ? colors[i] : Palette.WithAlpha(colors[i], 0.3f));
-                planet.sprite = disc;
-                Centered(planet.rectTransform, new Vector2(0f, 90f), new Vector2(230f, 230f));
+                // A picture of the planet itself, rendered from the same model the game flies to.
+                RectTransform planet = UiKit.Rect("Planet", card);
+                var picture = planet.gameObject.AddComponent<RawImage>();
+                picture.texture = Resources.Load<Texture2D>("Sky/" + pictures[i]);
+                picture.color = new Color(1f, 1f, 1f, open ? 1f : 0.4f);
+                picture.raycastTarget = false;
+                Centered(planet, new Vector2(0f, 90f), new Vector2(270f, 270f));
                 TextMeshProUGUI name = UiKit.Label("Name", card, names[i], 62f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
                 Centered(name.rectTransform, new Vector2(0f, -95f), new Vector2(370f, 80f));
 

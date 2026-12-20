@@ -3,8 +3,9 @@ using UnityEngine;
 namespace SpaceJump.View
 {
     /// <summary>
-    /// The moon platform: a stone slab floating on the paper, with a copper track for meteors,
-    /// an overhead rail for satellites and a glowing gate for aliens.
+    /// The ship: a stone deck carried by two rocket boosters, with a copper track for meteors,
+    /// an overhead rail for satellites and a glowing gate for aliens. The boosters, the sky and
+    /// the planets belong to SpaceView.
     ///
     /// Layout (the camera looks along +x +z, so +x is back-right and +z is back-left on screen):
     ///   meteors roll in along the x track from +x toward the astronaut at the centre;
@@ -15,7 +16,8 @@ namespace SpaceJump.View
     {
         public const float Half = 3.5f;
         public const float RailHeight = 1.32f;
-        public static readonly Vector3 MeteorStart = new Vector3(3.3f, 0.36f, 0f);
+        public const float PaperY = -40f;
+        public static readonly Vector3 MeteorStart = new Vector3(3.3f, 0.5f, 0f);
         public static readonly Vector3 SatelliteStart = new Vector3(0f, RailHeight, 3.4f);
         public static readonly Vector3 AlienGate = new Vector3(2.5f, 0.75f, 2.5f);
         public static readonly Vector3 AlienHover = new Vector3(1.25f, 1.25f, 1.25f);
@@ -26,9 +28,13 @@ namespace SpaceJump.View
             Transform root = Build.Group("Stage", parent);
 
             // The paper the model sits on, and the ink-wash shadow under the platform.
-            Transform paper = Build.Part(PrimitiveType.Plane, "Paper", root, "Paper", new Vector3(0f, -0.82f, 0f), new Vector3(30f, 1f, 30f));
+            // The paper lies far below so that planets can float between it and the ship. The view
+            // has no perspective, so it looks the same at any distance; the wash is slid back along
+            // the line of sight to stay behind the deck.
+            Transform paper = Build.Part(PrimitiveType.Plane, "Paper", root, "Paper", new Vector3(0f, PaperY, 0f), new Vector3(30f, 1f, 30f));
             paper.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            Transform ink = Build.Part(PrimitiveType.Quad, "InkShadow", root, "InkShadow", new Vector3(0.5f, -0.81f, -0.5f), new Vector3(13.5f, 13.5f, 1f), new Vector3(90f, 0f, 0f));
+            float slide = -0.81f - PaperY;
+            Transform ink = Build.Part(PrimitiveType.Quad, "InkShadow", root, "InkShadow", new Vector3(0.5f + slide, PaperY + 0.02f, -0.5f + slide), new Vector3(13.5f, 13.5f, 1f), new Vector3(90f, 0f, 0f));
             MeshRenderer inkRenderer = ink.GetComponent<MeshRenderer>();
             inkRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             inkRenderer.material.SetTexture("_BaseMap", MakeInkBlob());
@@ -43,7 +49,6 @@ namespace SpaceJump.View
             Build.Part(PrimitiveType.Cube, "Track", root, "CopperDark", new Vector3(0f, 0.02f, 0f), new Vector3(Half * 2f - 0.3f, 0.03f, 0.92f));
             Build.Part(PrimitiveType.Cube, "TrackRailA", root, "Copper", new Vector3(0f, 0.06f, 0.5f), new Vector3(Half * 2f - 0.3f, 0.09f, 0.08f));
             Build.Part(PrimitiveType.Cube, "TrackRailB", root, "Copper", new Vector3(0f, 0.06f, -0.5f), new Vector3(Half * 2f - 0.3f, 0.09f, 0.08f));
-            BuildGate(root, "MeteorGate", new Vector3(Half - 0.25f, 0f, 0f), 90f, 1.25f, 1.15f);
 
             // A round pad where the astronaut stands.
             Build.Part(PrimitiveType.Cylinder, "Pad", root, "Stone", new Vector3(0f, 0.03f, 0f), new Vector3(1.5f, 0.03f, 1.5f));
@@ -58,7 +63,8 @@ namespace SpaceJump.View
             BuildGate(root, "AlienGate", new Vector3(2.7f, 0f, 2.7f), 45f, 1.0f, 1.5f);
 
             // Short corner posts with copper caps: the "architecture" part of the sheet.
-            foreach (Vector3 corner in new[] { new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f), new Vector3(-1f, 0f, 1f) })
+            // The side corners carry the boosters and the back corner the alien gate, so only the front one gets a post.
+            foreach (Vector3 corner in new[] { new Vector3(-1f, 0f, -1f) })
             {
                 Vector3 p = corner * (Half - 0.35f);
                 Build.Part(PrimitiveType.Cube, "CornerPost", root, "StoneDark", p + new Vector3(0f, 0.28f, 0f), new Vector3(0.36f, 0.56f, 0.36f));
@@ -68,6 +74,10 @@ namespace SpaceJump.View
             // A gear set by the track: a nod to the machine that drives it.
             BuildGear(root, new Vector3(-2.4f, 0.05f, 1.9f), 0.55f);
             BuildGear(root, new Vector3(-1.72f, 0.05f, 2.35f), 0.32f);
+
+            // A radar dish, turning slowly as it listens for the moon.
+            Transform dish = Build.Model("Dish", root, new Vector3(2.35f, 0f, -2.25f), 1f, new Vector3(0f, 200f, 0f));
+            dish.gameObject.AddComponent<Sway>();
             return root;
         }
 
@@ -107,7 +117,7 @@ namespace SpaceJump.View
         }
 
         // A soft dark blob, darkest in the middle: the watercolour wash under the model.
-        static Texture2D MakeInkBlob()
+        internal static Texture2D MakeInkBlob()
         {
             const int size = 128;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
@@ -130,6 +140,26 @@ namespace SpaceJump.View
             tex.SetPixels(pixels);
             tex.Apply();
             return tex;
+        }
+    }
+
+    /// <summary>Turns slowly from side to side, like a dish scanning the sky.</summary>
+    public sealed class Sway : MonoBehaviour
+    {
+        public float degrees = 28f;
+        public float period = 7f;
+        float _baseYaw;
+
+        void Start()
+        {
+            _baseYaw = transform.localEulerAngles.y;
+        }
+
+        void Update()
+        {
+            Vector3 e = transform.localEulerAngles;
+            e.y = _baseYaw + Mathf.Sin(Time.time * Mathf.PI * 2f / period) * degrees;
+            transform.localEulerAngles = e;
         }
     }
 
