@@ -19,6 +19,8 @@ namespace SpaceJump
         Playing,
         Paused,
         Result,
+        /// <summary>The level is won: a short film of the flight to the planet and the landing, nothing to do but watch.</summary>
+        Landing,
     }
 
     public enum PauseReason { None, TrackingLost, Manual }
@@ -63,6 +65,14 @@ namespace SpaceJump
         public double LevelTime => State == FlowState.Playing
             ? Math.Max(_frozenLevelTime, AudioSettings.dspTime - _levelStartDsp)
             : _frozenLevelTime;
+
+        /// <summary>How long after the last event the landing begins: time for its ending to play out.</summary>
+        public const float LandingDelay = 2f;
+        public const float LandingSeconds = 10f;
+        /// <summary>How far into the landing the feet touch the ground.</summary>
+        public const float LandingTouchdown = 6f;
+        /// <summary>Seconds into the landing. 0 before it.</summary>
+        public float LandingTime { get; private set; }
 
         public float CountdownRemaining { get; private set; }
         public int LastStars { get; private set; }
@@ -150,6 +160,7 @@ namespace SpaceJump
             Runner.EventResolved += e => { if (e.Type == LevelEventType.Alien && e.Success) _aliensRescued++; };
             _aliensRescued = 0;
             _frozenLevelTime = 0;
+            LandingTime = 0f;
             // The first time, the three moves are taught before the level starts.
             _tutorialPending = !Save.Level("tutorial").completed;
             TutorialStep = 0;
@@ -262,6 +273,18 @@ namespace SpaceJump
                     break;
                 case FlowState.Playing:
                     Runner.Tick(LevelTime);
+                    // The last event is over: the playing is done, and the landing is shown.
+                    if (State == FlowState.Playing && Runner.AllEventsDone && LevelTime >= Runner.LastResolveTime + LandingDelay)
+                    {
+                        _frozenLevelTime = LevelTime;
+                        LandingTime = 0f;
+                        Audio.Play(Sfx.Boost);
+                        Set(FlowState.Landing);
+                    }
+                    break;
+                case FlowState.Landing:
+                    LandingTime += Time.deltaTime;
+                    if (LandingTime >= LandingSeconds) Runner.Finish();
                     break;
             }
         }

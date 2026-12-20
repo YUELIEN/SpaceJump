@@ -152,6 +152,10 @@ namespace SpaceJump.View
             if (_runner == null) return;
             double now = _flow.LevelTime;
             _fleet.Angle += AlienActor.OrbitSpeed * Time.deltaTime;
+            // In the landing the saucers leave the ring and set down beside the mecha.
+            float settle = _flow.State == FlowState.Landing ? (_flow.LandingTime - 4.6f) / 2.4f : _flow.State == FlowState.Result ? 1f : 0f;
+            settle = Mathf.Clamp01(settle);
+            _fleet.Landing = settle * settle * (3f - 2f * settle);
             foreach (EventActor actor in _actors.Values) actor.Tick(now);
             for (int i = _leaving.Count - 1; i >= 0; i--)
             {
@@ -671,6 +675,8 @@ namespace SpaceJump.View
         {
             public int Count;
             public float Angle;
+            /// <summary>0 in the ring, 1 set down on the ground beside the mecha.</summary>
+            public float Landing;
         }
 
         public const float OrbitSpeed = 62f;   // degrees a second
@@ -762,12 +768,21 @@ namespace SpaceJump.View
                 float a = (_fleet.Angle + _offset) * Mathf.Deg2Rad;
                 Vector3 place = _centre + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * OrbitRadius
                     + Vector3.up * (OrbitHeight + Mathf.Sin(Time.time * 2.3f + _slot * 2f) * 0.22f);
+                float bank = Mathf.Cos(a) * 10f;
+                if (_fleet.Landing > 0f)
+                {
+                    // Down to its own spot on the ground, in front and to one side, and a happy hop once there.
+                    Vector3 spot = GroundSpot(_slot);
+                    if (_fleet.Landing >= 1f) spot += Vector3.up * (Mathf.Abs(Mathf.Sin(Time.time * 5f + _slot * 1.3f)) * 0.35f);
+                    place = Vector3.Lerp(place, spot, _fleet.Landing);
+                    bank *= 1f - _fleet.Landing;
+                }
                 float join = Mathf.Clamp01((float)(now - ResolvedAt) / JoinTime);
                 join = join * join * (3f - 2f * join);
                 transform.position = Vector3.Lerp(_joinFrom, place, join) + Vector3.up * (Mathf.Sin(join * Mathf.PI) * 0.8f);
                 transform.localScale = Vector3.one * Mathf.Lerp(Outside, InRing, join);
                 // Banking into the turn.
-                transform.localEulerAngles = new Vector3(Mathf.Sin(Time.time * 3f + _slot) * 4f, 225f, Mathf.Cos(a) * 10f);
+                transform.localEulerAngles = new Vector3(Mathf.Sin(Time.time * 3f + _slot) * 4f, 225f, bank);
                 return;
             }
 
@@ -787,6 +802,22 @@ namespace SpaceJump.View
             transform.localPosition = Vector3.Lerp(ResolvedPos, StageView.AlienGate, t) + Vector3.up * bob;
             transform.localScale = Vector3.one * Outside * Mathf.Lerp(1f, 0.3f, t);
         }
+
+        // Where a saucer sets down: left and right of the mecha in turn, a little toward the
+        // camera, each pair further out. The ground is a ball, so further out is lower.
+        static Vector3 GroundSpot(int slot)
+        {
+            int row = slot / 2;
+            float across = (slot % 2 == 0 ? -1f : 1f) * (3.7f + 1.9f * row);
+            float toward = 1.9f - 1f * row;
+            Vector3 flat = SpaceView.TowardCamera;
+            flat.y = 0f;
+            float r = SpaceView.WorldRadius;
+            float drop = r - Mathf.Sqrt(Mathf.Max(0f, r * r - across * across - toward * toward));
+            return SpaceView.Across * across + flat.normalized * toward + Vector3.up * (MechaView.FeetY - drop + SaucerStands);
+        }
+
+        const float SaucerStands = 0.7f;   // how far its middle is above the ground when it is down
 
         // A rescued alien stays in the ring for the rest of the run.
         public override bool IsGone(double now) { return Resolved && !Success && now - ResolvedAt > 1.3; }

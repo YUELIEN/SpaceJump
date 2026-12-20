@@ -30,6 +30,9 @@ namespace SpaceJump
         CinemachineCamera _homeCam;
         CinemachineCamera _closeCam;
         bool _closeUp;
+        CinemachineCamera _landCam;
+        float _playSize;
+        const float LandingSize = 7.2f;
 
         void Awake()
         {
@@ -57,7 +60,7 @@ namespace SpaceJump
             Astronaut.transform.localScale = Vector3.one * PilotSize;
             Astronaut.JumpGain = 0.4f; // the machine does most of the rising; the cockpit has a ceiling
             Mecha.Harness(Astronaut.HandL, Astronaut.HandR);
-            SpaceView.Create(stage, Flow, Mecha);
+            SpaceView.Create(stage, Flow, Mecha, Astronaut);
             EventDirector.Create(stage, Flow, Astronaut, Mecha);
             UsingCamera = false;
             if (!Flow.Save.settings.use_keyboard && CameraAvailable) SwitchSource(true);
@@ -67,6 +70,7 @@ namespace SpaceJump
             GameObject homeCam = GameObject.Find("HomeCam");
             if (homeCam != null) _homeCam = homeCam.GetComponent<CinemachineCamera>();
             MakeCloseCam();
+            MakeLandCam();
             Flow.Detector.MotionDetected += OnMotion;
             Flow.StateChanged += OnStateChanged;
             OnStateChanged(Flow.State);
@@ -116,6 +120,7 @@ namespace SpaceJump
         {
             if (_homeCam != null) _homeCam.Priority = state == FlowState.Home && !_closeUp ? 20 : 0;
             if (_closeCam != null) _closeCam.Priority = state == FlowState.Home && _closeUp ? 30 : 0;
+            if (_landCam != null) _landCam.Priority = state == FlowState.Landing ? 25 : 0;
         }
 
         // A third view, in through the cut-away wall to the pilot: for choosing the costume.
@@ -133,6 +138,29 @@ namespace SpaceJump
             // Aimed below the pilot, so the pilot shows above the chooser along the bottom of the screen.
             Vector3 target = Astronaut.transform.position + Vector3.up * 1.15f - go.transform.up * 0.9f;
             go.transform.position = target - go.transform.forward * 30f;
+        }
+
+        // A fourth view, for the landing: it draws back to take in the Moon coming up and the
+        // saucers alongside, and closes in again as the feet touch down.
+        void MakeLandCam()
+        {
+            GameObject playCam = GameObject.Find("IsoCam");
+            if (playCam == null) return;
+            GameObject go = Instantiate(playCam);
+            go.name = "LandCam";
+            _landCam = go.GetComponent<CinemachineCamera>();
+            _playSize = _landCam.Lens.OrthographicSize;
+            _landCam.Priority = 0;
+        }
+
+        void Update()
+        {
+            if (_landCam == null || Flow.State != FlowState.Landing) return;
+            float film = Flow.LandingTime;
+            float wide = Mathf.SmoothStep(0f, 1f, film / 2.5f) * (1f - 0.5f * Mathf.SmoothStep(0f, 1f, (film - (GameFlow.LandingTouchdown - 1f)) / 2.4f)); // not all the way back: the saucers on the ground stay in the picture
+            LensSettings lens = _landCam.Lens;
+            lens.OrthographicSize = Mathf.Lerp(_playSize, LandingSize, wide);
+            _landCam.Lens = lens;
         }
 
         // A very small camera nudge on landing: enough to feel the ground, gentle enough for children.

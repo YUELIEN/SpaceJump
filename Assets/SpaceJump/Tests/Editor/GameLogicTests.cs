@@ -188,6 +188,23 @@ namespace SpaceJump.Tests
         }
 
         [Test]
+        public void LastEventOver_IsKnown_AndTheLevelCanBeEndedEarly()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Alien));
+            _runner.Tick(0.5);
+            Assert.IsFalse(_runner.AllEventsDone);
+            _runner.Tick(1.0);
+            Assert.IsFalse(_runner.AllEventsDone);
+            _runner.OnMotion(MotionType.HandRaise, 2.5);
+            _runner.Tick(2.5);
+            Assert.IsTrue(_runner.AllEventsDone);
+            Assert.AreEqual(1.0, _runner.LastResolveTime, 1e-9); // resolved on the motion, stamped with the last tick
+            Assert.IsFalse(_runner.IsFinished);
+            _runner.Finish();
+            Assert.IsTrue(_runner.IsFinished);
+        }
+
+        [Test]
         public void BeatGroup_LandingOnTheBeat_IsNotAHit()
         {
             Build(new LevelEventDef(1f, LevelEventType.BeatGroup));

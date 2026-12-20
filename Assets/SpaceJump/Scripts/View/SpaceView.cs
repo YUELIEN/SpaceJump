@@ -7,7 +7,8 @@ namespace SpaceJump.View
 {
     /// <summary>
     /// The journey: the rocket mecha stands on the Earth, lifts off when the level starts, flies
-    /// up past pencilled stars and passing planets, and sets down on the Moon at the end.
+    /// up past pencilled stars and passing planets, and when the last event is over flies on
+    /// to the Moon and sets down on it (the landing: a film, with nothing to do but watch).
     /// Jumping is what drives it: every jump kicks the engines, and a full energy bar doubles
     /// the speed.
     ///
@@ -39,14 +40,13 @@ namespace SpaceJump.View
         /// <summary>Straight at the camera: what a flat sign has to face to be seen square on.</summary>
         public static Vector3 TowardCamera => -Away;
 
-        const float WorldRadius = 10f;      // Earth and Moon, when the mecha stands on them
+        public const float WorldRadius = 10f;   // Earth and Moon, when the mecha stands on them
         const float CruiseSpeed = 1.3f;     // screen units per second at normal thrust
         const float SketchDepth = 50f;
         const float PlanetDepth = 30f;
         const float GridSize = 3f;          // one square of the paper's grid
-        const float MoonAppears = 55f;      // seconds before the end
-        const float DescentStarts = 25f;
-        const float Touchdown = 2.5f;
+        const float MoonAppears = 55f;      // seconds before the end of the level's clock
+        const float MoonApproach = 30f;     // and this long coming closer
 
         sealed class Drifter
         {
@@ -62,21 +62,23 @@ namespace SpaceJump.View
         Vector3 _parked;
         readonly List<Drifter> _drifters = new List<Drifter>();
         MechaView _mecha;
+        AstronautView _astronaut;
         CinemachineImpulseSource _shake;
         MaterialPropertyBlock _block;
         Scenery _scenery;
         int _jumps;
 
         float _thrust, _kick, _travel;
-        bool _launched, _landed;
+        bool _launched, _departed, _landed, _cheered;
 
-        public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha)
+        public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha, AstronautView astronaut)
         {
             var go = new GameObject("Space");
             go.transform.SetParent(stage, false);
             var view = go.AddComponent<SpaceView>();
             view._flow = flow;
             view._mecha = mecha;
+            view._astronaut = astronaut;
             view._block = new MaterialPropertyBlock();
             view._paper = stage.Find("Paper");
             view._paperBase = view._paper.localPosition;
@@ -201,20 +203,21 @@ namespace SpaceJump.View
             float dt = Time.deltaTime; // zero while paused, so the whole journey holds still
             FlowState state = _flow.State;
             bool flying = state == FlowState.Playing || state == FlowState.Paused;
+            bool landing = state == FlowState.Landing;
             bool arrived = state == FlowState.Result;
-            float t = flying || arrived ? (float)_flow.LevelTime : 0f;
+            bool away = flying || landing || arrived;
+            float t = away ? (float)_flow.LevelTime : 0f;
             float total = _flow.Level.duration;
+            float film = landing ? _flow.LandingTime : arrived ? GameFlow.LandingSeconds : 0f;
+            bool down = arrived || (landing && film >= GameFlow.LandingTouchdown);
             bool boosting = state == FlowState.Playing && _flow.Score != null && _flow.Score.IsBoosting;
 
-            // Thrust: nothing on the ground, a pilot flame in the countdown, full once away, and
-            // easing off through the descent.
+            // Thrust: nothing on the ground, a pilot flame in the countdown, full once away, a
+            // last hard burn toward the Moon in the landing, easing off to set down.
             float target = 0f;
             if (state == FlowState.Countdown) target = 0.2f;
-            else if (flying)
-            {
-                float cruise = Smooth(t / 3f) * (1f - Smooth((t - (total - DescentStarts)) / (DescentStarts - Touchdown - 1f)));
-                target = cruise * (boosting ? 1.9f : 1f) + _kick * Mathf.Clamp01(cruise * 2f);
-            }
+            else if (flying) target = Smooth(t / 3f) * (boosting ? 1.9f : 1f) + _kick * Mathf.Clamp01(t);
+            else if (landing && !down) target = Mathf.Lerp(1.9f, 0.3f, Smooth((film - 2.5f) / (GameFlow.LandingTouchdown - 2.5f)));
             _thrust = Mathf.MoveTowards(_thrust, target, dt * 2.5f);
             _kick = Mathf.MoveTowards(_kick, 0f, dt * 1.4f);
             _travel += CruiseSpeed * _thrust * dt;
@@ -225,17 +228,39 @@ namespace SpaceJump.View
                 Build.Burst(_mecha.Feet, Palette.Glow, 70, 6f, 0.26f);
                 if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.22f);
             }
-            if (flying && !_landed && t > total - Touchdown)
+            if (landing && !_departed)
+            {
+                // The machine takes over: the engines kick and it is away to the Moon.
+                _departed = true;
+                _mecha.Autopilot = true;
+                Build.Burst(_mecha.Feet, Palette.Glow, 80, 7f, 0.28f);
+                if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.3f);
+            }
+            if (landing && down && !_landed)
             {
                 _landed = true;
-                Build.Burst(_mecha.Feet, Palette.MoonRock, 60, 4f, 0.26f);
-                if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.16f);
+                _mecha.Land();
+                Build.Burst(_mecha.Feet, Palette.MoonRock, 90, 5f, 0.3f);
+                Build.Burst(_mecha.Feet, Palette.Glow, 40, 7f, 0.2f);
+                if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.5f);
+                _flow.Audio.Play(SpaceJump.Audio.Sfx.Punch, 0.7f);
+            }
+            if (landing && !_cheered && film >= GameFlow.LandingTouchdown + 0.8f)
+            {
+                // Standing on the Moon: arms up, and colours in the air.
+                _cheered = true;
+                _mecha.Cheer(3f);
+                _astronaut.Cheer();
+                _flow.Audio.Play(SpaceJump.Audio.Sfx.Success);
+                Color[] confetti = { Palette.Lemon, Palette.Mint, Palette.Rose, Palette.Lilac, Palette.Copper, Palette.Glow };
+                for (int i = 0; i < confetti.Length; i++)
+                    Build.Burst(Beside(-5f + i * 2f, 4.2f + (i % 2) * 1.2f), confetti[i], 36, 6f, 0.22f);
             }
 
-            _scenery.Tick(_thrust, flying, boosting);
+            _scenery.Tick(_thrust, flying || (landing && !down), boosting || (landing && film < 4.5f));
             UpdateSky(dt);
-            UpdateWorlds(state, flying, arrived, t, total);
-            UpdateEngines(state, flying, boosting);
+            UpdateWorlds(away, landing, arrived, t, total, film);
+            UpdateEngines(flying, landing && !down, boosting);
         }
 
         void UpdateSky(float dt)
@@ -260,11 +285,12 @@ namespace SpaceJump.View
             _paper.localPosition = _paperBase - new Vector3(along, 0f, along);
         }
 
-        // The Earth falls away at the start; the Moon grows from a dot and comes up under the mecha at the end.
-        void UpdateWorlds(FlowState state, bool flying, bool arrived, float t, float total)
+        // The Earth falls away at the start. The Moon grows from a dot as the level goes on, and in
+        // the landing comes up under the mecha.
+        void UpdateWorlds(bool away, bool landing, bool arrived, float t, float total, float film)
         {
             float fall = 0.5f * 0.3f * t * t;
-            bool earthVisible = !(flying || arrived) || fall < 45f;
+            bool earthVisible = !away || fall < 45f;
             _earth.gameObject.SetActive(earthVisible);
             if (earthVisible)
             {
@@ -273,14 +299,14 @@ namespace SpaceJump.View
             }
 
             float sinceAppear = t - (total - MoonAppears);
-            bool moonVisible = (flying || arrived) && sinceAppear > 0f;
+            bool moonVisible = landing || arrived || (away && sinceAppear > 0f);
             _moon.gameObject.SetActive(moonVisible);
             if (!moonVisible) return;
 
             Vector3 far = OnScreen(7.5f, 12f, PlanetDepth);
             Vector3 near = OnScreen(6.3f, 2.6f, PlanetDepth);
-            float approach = Smooth(sinceAppear / (MoonAppears - DescentStarts));
-            float descent = Smooth((t - (total - DescentStarts)) / (DescentStarts - Touchdown));
+            float approach = Smooth(sinceAppear / MoonApproach);
+            float descent = arrived ? 1f : landing ? Smooth((film - 0.8f) / (GameFlow.LandingTouchdown - 0.8f)) : 0f;
             Vector3 pos = Vector3.Lerp(far, near, approach);
             float scale = Mathf.Lerp(0.12f, 0.24f, approach);
             _moon.localPosition = Vector3.Lerp(pos, _parked, descent);
@@ -288,7 +314,7 @@ namespace SpaceJump.View
         }
 
         // The engines burn with the thrust, and the lamps on the cockpit sill show the stored energy.
-        void UpdateEngines(FlowState state, bool flying, bool boosting)
+        void UpdateEngines(bool flying, bool descending, bool boosting)
         {
             int lamps = 0;
             if (_flow.Score != null && flying)
@@ -297,9 +323,9 @@ namespace SpaceJump.View
                     ? (Mathf.Repeat(Time.time * 5f, 1f) < 0.6f ? 5 : 0)
                     : Mathf.CeilToInt(5f * _flow.Score.Energy / Mathf.Max(1, _flow.Score.EnergyMax));
             }
+            else if (descending) lamps = 5;
             // It only floats once it has left the ground, and stands again when it is down.
-            float t = (float)_flow.LevelTime;
-            bool floating = flying && t > 1f && t < _flow.Level.duration - Touchdown;
+            bool floating = (flying && _flow.LevelTime > 1.0) || descending;
             _mecha.SetEngines(_thrust, lamps, floating);
         }
     }

@@ -66,6 +66,10 @@ namespace SpaceJump.Game
         public double Duration => _level.duration;
         public double BeatInterval => _level.BeatInterval;
         public bool IsFinished { get; private set; }
+        /// <summary>True once every event on the timeline has come and gone (never, for a level with none).</summary>
+        public bool AllEventsDone => _timeline.Count > 0 && _next >= _timeline.Count && _active.Count == 0;
+        /// <summary>The level time at which the latest event was resolved.</summary>
+        public double LastResolveTime { get; private set; }
         public ScoreKeeper Score => _score;
 
         public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, IMotionState motion)
@@ -246,7 +250,16 @@ namespace SpaceJump.Game
             if (success) e.PointsGained = _score.OnEventSuccess(BaseScore(e.Type));
             else _score.OnEventFail();
             _active.Remove(e);
+            LastResolveTime = _time;
             EventResolved?.Invoke(e);
+        }
+
+        /// <summary>End the level now, without waiting for its clock to run out.</summary>
+        public void Finish()
+        {
+            if (IsFinished) return;
+            IsFinished = true;
+            Finished?.Invoke();
         }
 
         int BaseScore(LevelEventType type)

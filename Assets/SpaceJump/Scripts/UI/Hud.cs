@@ -28,6 +28,7 @@ namespace SpaceJump.UI
         bool _tutorialPrompt;
         Image[] _standZone;
         RectTransform _resultAlien;
+        bool _arrivalShown;
         CanvasGroup _fade;
         float _fadeAlpha = 1f;
 
@@ -480,12 +481,13 @@ namespace SpaceJump.UI
             _calib.SetActive(state == FlowState.Calibrating);
             _pause.SetActive(state == FlowState.Paused);
             _result.SetActive(state == FlowState.Result);
-            _play.SetActive(inRun && state != FlowState.Home && state != FlowState.Result);
+            _play.SetActive(inRun && state != FlowState.Home && state != FlowState.Result && state != FlowState.Landing);
 
             if (state == FlowState.Home) RefreshHome();
             if (state == FlowState.Paused) RefreshVolume();
             if (state == FlowState.Result) ShowResult();
-            if (state != FlowState.Countdown && state != FlowState.Playing && state != FlowState.Tutorial) _bigText.gameObject.SetActive(false);
+            if (state != FlowState.Countdown && state != FlowState.Playing && state != FlowState.Tutorial && state != FlowState.Landing) _bigText.gameObject.SetActive(false);
+            if (state == FlowState.Landing) Pop("前往月球！", Palette.Copper, 110f, 1.8f);
         }
 
         void OnCountdownTick(int number)
@@ -628,6 +630,11 @@ namespace SpaceJump.UI
             if (state == FlowState.Calibrating) UpdateCalibration();
             if (_score != null && _play.activeSelf) UpdatePlay(dt);
             if (state == FlowState.Result) UpdateResult(dt);
+            if (state == FlowState.Landing && !_arrivalShown && _flow.LandingTime >= GameFlow.LandingTouchdown + 0.8f)
+            {
+                _arrivalShown = true;
+                Pop("抵達月球！", Palette.Copper, 150f, 2.6f);
+            }
 
             if (_bigText.gameObject.activeSelf)
             {

@@ -269,10 +269,18 @@ namespace SpaceJump.View
         /// <summary>Hit by something: a wobble, nothing breaks.</summary>
         public void Bump() { _wobble = 0.9f; }
 
-        public void Cheer() { _cheer = 1f; }
+        public void Cheer(float seconds = 1f) { _cheer = seconds; }
+
+        /// <summary>On: the machine flies itself and no longer copies the pilot (the landing).</summary>
+        public bool Autopilot { get; set; }
+
+        /// <summary>The feet have come down: the knees take it.</summary>
+        public void Land() { _land = LandTime; }
 
         const float PunchTime = 0.5f;
         const float DuckTime = 1.0f;
+        const float LandTime = 0.8f;
+        float _land;
 
         // ── Every frame ──────────────────────────────────────────────────
 
@@ -298,12 +306,13 @@ namespace SpaceJump.View
 
             float dt = Time.unscaledDeltaTime;
             float time = Time.unscaledTime;
-            bool tracking = _detector != null && _detector.IsCalibrated && !_detector.IsTrackingLost;
+            bool tracking = !Autopilot && _detector != null && _detector.IsCalibrated && !_detector.IsTrackingLost;
             float h = tracking ? _detector.HipHeight : 0f;
             bool handUp = tracking && _detector.IsHandUpNow;
 
             for (int i = 0; i < _punch.Length; i++) _punch[i] = Mathf.Max(0f, _punch[i] - dt);
             _duck = Mathf.Max(0f, _duck - dt);
+            _land = Mathf.Max(0f, _land - dt);
             _wobble = Mathf.Max(0f, _wobble - dt);
             if (_cheer > 0f) _cheer -= dt;
             // Leaning into whichever punch is out.
@@ -315,7 +324,7 @@ namespace SpaceJump.View
             float lift = Mathf.Clamp(Mathf.Max(0f, h) * JumpScale, 0f, 1.5f);
             float squat = Mathf.Clamp01(-h / 0.45f);
             _lift = Mathf.Min(MaxLift, lift);
-            _crouch = Mathf.MoveTowards(_crouch, Mathf.Max(squat, duck) * MaxCrouch, dt * 6f);
+            _crouch = Mathf.MoveTowards(_crouch, Mathf.Max(squat, duck, Bell(_land, LandTime) * 0.8f) * MaxCrouch, dt * 6f);
 
             // In flight it floats a little; on the ground it stands still.
             float drift = _flying ? Mathf.Sin(time * 1.3f) * 0.1f : 0f;
