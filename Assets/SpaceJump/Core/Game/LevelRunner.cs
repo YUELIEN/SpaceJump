@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using SpaceJump.Motion;
+
+namespace SpaceJump.Game
+{
+    /// <summary>What the level needs to know about the player right now.</summary>
+    public interface IMotionState
+    {
+        bool IsSquatting { get; }
+        bool IsHandRaised { get; }
+    }
+
+    /// <summary>One event while it is on stage.</summary>
+    public sealed class ActiveEvent
+    {
+        public int Index;
+        public LevelEventType Type;
+        /// <summary>Level time when the event appears.</summary>
+        public double StartTime;
+        /// <summary>The player's action only counts between WindowStart and WindowEnd.</summary>
+        public double WindowStart;
+        public double WindowEnd;
+        public bool Resolved;
+        public bool Success;
+        public int PointsGained;
+
+        // Beat group
+        public double FirstBeatTime;
+        public double BeatInterval;
+        public bool[] BeatHit;
+        public int BeatsHit;
+
+        // Black hole monster
+        public int Progress;
+        public int Target;
+    }
+
+    /// <summary>
+    /// Runs a level timeline. Pure logic: call Tick with the level time, pass in motion events,
+    /// and listen to the events to draw things.
+    /// </summary>
+    public sealed class LevelRunner
+    {
+        readonly LevelDefinition _level;
+        readonly GameRules _rules;
+        readonly ScoreKeeper _score;
+        readonly IMotionState _motion;
+        readonly List<LevelEventDef> _timeline;
+        readonly List<ActiveEvent> _active = new List<ActiveEvent>();
+        int _next;
+        double _time;
+        bool _started;
+
+        public event Action<ActiveEvent> EventStarted;
+        public event Action<ActiveEvent> EventResolved;
+        /// <summary>A beat was hit: the event and the beat index.</summary>
+        public event Action<ActiveEvent, int> BeatHit;
+        public event Action<ActiveEvent> MonsterProgress;
+        /// <summary>A counted jump and the points it gave.</summary>
+        public event Action<int> JumpCounted;
+        public event Action Finished;
+
+        public IReadOnlyList<ActiveEvent> Active => _active;
+        public double Time => _time;
+        public double Duration => _level.duration;
+        public double BeatInterval => _level.BeatInterval;
+        public bool IsFinished { get; private set; }
+        public ScoreKeeper Score => _score;
+
+        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, IMotionState motion)
+        {
+            _level = level ?? throw new ArgumentNullException(nameof(level));
+            _rules = rules ?? throw new ArgumentNullException(nameof(rules));
+            _score = score ?? throw new ArgumentNullException(nameof(score));
+            _motion = motion;
+            _timeline = new List<LevelEventDef>(level.events);
+            _timeline.Sort((a, b) => a.time.CompareTo(b.time));
+            _score.EventsTotal = _timeline.Count;
+        }
+
+        /// <summary>Advance to the given level time (seconds since the countdown ended).</summary>
+        public void Tick(double levelTime)
+        {
+            if (IsFinished) return;
+            double dt = _started ? Math.Max(0.0, levelTime - _time) : 0.0;
+            _started = true;
+            _time = levelTime;
+            _score.Tick((float)dt);
+
+            while (_next < _timeline.Count && _timeline[_next].time <= levelTime)
+            {
+                Spawn(_timeline[_next], _next);
+                _next++;
+            }
+
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                ActiveEvent e = _active[i];
+                switch (e.Type)
+                {
+                    case LevelEventType.Satellite:
+                        if (levelTime >= e.WindowStart && _motion != null && _motion.IsSquatting) { Resolve(e, true); continue; }
+                        break;
+                    case LevelEventType.Alien:
+                        if (levelTime >= e.WindowStart && _motion != null && _motion.IsHandRaised) { Resolve(e, true); continue; }
+                        break;
+                    case LevelEventType.BeatGroup:
+                        if (levelTime > e.WindowEnd)
+                        {
+                            int need = (int)Math.Ceiling(e.BeatHit.Length * _rules.beatGroupPass - 1e-6);
+                            Resolve(e, e.BeatsHit >= need);
+                            continue;
+                        }
+                        break;
+                }
+                if (!e.Resolved && levelTime > e.WindowEnd) Resolve(e, false);
+            }
+
+            if (_next >= _timeline.Count && _active.Count == 0 && levelTime >= _level.duration)
+            {
+                IsFinished = true;
+                Finished?.Invoke();
+            }
+        }
+
+        /// <summary>Feed a motion event. levelTime is the level clock when it arrived.</summary>
+        public void OnMotion(MotionType type, double levelTime)
+        {
+            if (IsFinished) return;
+            switch (type)
+            {
+                case MotionType.JumpStart:
+                    foreach (ActiveEvent e in _active)
+                    {
+                        if (e.Type == LevelEventType.Meteor && InWindow(e, levelTime))
+                        {
+                            Resolve(e, true);
+                            break;
+                        }
+                    }
+                    break;
+
+                case MotionType.JumpLand:
+                    int jumpPoints = _score.OnJump(); // must run even when nobody listens
+                    JumpCounted?.Invoke(jumpPoints);
+                    for (int i = _active.Count - 1; i >= 0; i--)
+                    {
+                        ActiveEvent e = _active[i];
+                        if (e.Type == LevelEventType.BeatGroup) JudgeBeat(e, levelTime);
+                        else if (e.Type == LevelEventType.BlackHoleMonster && InWindow(e, levelTime))
+                        {
+                            e.Progress++;
+                            MonsterProgress?.Invoke(e);
+                            if (e.Progress >= e.Target) Resolve(e, true);
+                        }
+                    }
+                    break;
+
+                case MotionType.SquatHold:
+                    ResolveFirst(LevelEventType.Satellite, levelTime);
+                    break;
+
+                case MotionType.HandRaise:
+                    ResolveFirst(LevelEventType.Alien, levelTime);
+                    break;
+            }
+        }
+
+        void Spawn(LevelEventDef def, int index)
+        {
+            var e = new ActiveEvent { Index = index, Type = def.type, StartTime = def.time };
+            switch (def.type)
+            {
+                case LevelEventType.Meteor:
+                    e.WindowStart = def.time + _rules.meteorWindowStart;
+                    e.WindowEnd = def.time + _rules.meteorWindowEnd;
+                    break;
+                case LevelEventType.Satellite:
+                    e.WindowStart = def.time + _rules.satelliteLead;
+                    e.WindowEnd = e.WindowStart + _rules.satelliteWindow;
+                    break;
+                case LevelEventType.Alien:
+                    e.WindowStart = def.time;
+                    e.WindowEnd = def.time + _rules.alienWindow;
+                    break;
+                case LevelEventType.BeatGroup:
+                {
+                    // Snap to the music's beat grid, which starts at level time 0.
+                    double interval = _level.BeatInterval;
+                    double start = Math.Round(def.time / interval) * interval;
+                    e.StartTime = start;
+                    e.BeatInterval = interval;
+                    e.FirstBeatTime = start + _rules.beatLeadIn * interval;
+                    e.BeatHit = new bool[Math.Max(1, _rules.beatGroupBeats)];
+                    e.WindowStart = e.FirstBeatTime - _rules.beatTolerance;
+                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * interval + _rules.beatTolerance;
+                    break;
+                }
+                case LevelEventType.BlackHoleMonster:
+                    e.WindowStart = def.time;
+                    e.WindowEnd = def.time + _rules.monsterSeconds;
+                    e.Target = _rules.monsterTarget;
+                    break;
+            }
+            _active.Add(e);
+            EventStarted?.Invoke(e);
+        }
+
+        void JudgeBeat(ActiveEvent e, double levelTime)
+        {
+            double t = levelTime - _rules.beatLatencyOffset;
+            int i = (int)Math.Round((t - e.FirstBeatTime) / e.BeatInterval);
+            if (i < 0 || i >= e.BeatHit.Length || e.BeatHit[i]) return;
+            double beatTime = e.FirstBeatTime + i * e.BeatInterval;
+            if (Math.Abs(t - beatTime) > _rules.beatTolerance) return;
+            e.BeatHit[i] = true;
+            e.BeatsHit++;
+            _score.OnBeatHit();
+            BeatHit?.Invoke(e, i);
+        }
+
+        void ResolveFirst(LevelEventType type, double levelTime)
+        {
+            foreach (ActiveEvent e in _active)
+            {
+                if (e.Type == type && InWindow(e, levelTime))
+                {
+                    Resolve(e, true);
+                    return;
+                }
+            }
+        }
+
+        static bool InWindow(ActiveEvent e, double t)
+        {
+            return !e.Resolved && t >= e.WindowStart && t <= e.WindowEnd;
+        }
+
+        void Resolve(ActiveEvent e, bool success)
+        {
+            if (e.Resolved) return;
+            e.Resolved = true;
+            e.Success = success;
+            if (success) e.PointsGained = _score.OnEventSuccess(BaseScore(e.Type));
+            else _score.OnEventFail();
+            _active.Remove(e);
+            EventResolved?.Invoke(e);
+        }
+
+        int BaseScore(LevelEventType type)
+        {
+            switch (type)
+            {
+                case LevelEventType.Meteor: return _rules.scoreMeteor;
+                case LevelEventType.Satellite: return _rules.scoreSatellite;
+                case LevelEventType.Alien: return _rules.scoreAlien;
+                case LevelEventType.BlackHoleMonster: return _rules.scoreMonster;
+                default: return 0; // a beat group scores per beat
+            }
+        }
+    }
+}

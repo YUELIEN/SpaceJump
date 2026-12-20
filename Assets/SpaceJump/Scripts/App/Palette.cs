@@ -1,0 +1,56 @@
+using UnityEngine;
+
+namespace SpaceJump
+{
+    /// <summary>
+    /// The art bible's palette. Every colour in the game comes from here.
+    ///
+    /// Style: an isometric hand-drawn concept sheet - a half-realistic mechanical model sitting on
+    /// drawing paper, with pencil outlines and hatching.
+    /// Mood: one soft warm key light from above, like a desk lamp over a drawing board;
+    /// shadows are warm gray on the paper, never black.
+    /// </summary>
+    public static class Palette
+    {
+        /// <summary>The drawing paper: background and ground.</summary>
+        public static readonly Color Paper = Hex("F5F3EE");
+        /// <summary>Stone: platform, pillars, bases.</summary>
+        public static readonly Color Stone = Hex("9A9CA0");
+        public static readonly Color StoneDark = Hex("63666B");
+        /// <summary>Copper: tracks, gears, energy, and everything the player has to react to.</summary>
+        public static readonly Color Copper = Hex("C9743A");
+        public static readonly Color CopperDark = Hex("8A4B22");
+        /// <summary>Mirror silver: the helmet and the black hole monster.</summary>
+        public static readonly Color Chrome = Hex("D3D7DD");
+        /// <summary>The astronaut's suit.</summary>
+        public static readonly Color Suit = Hex("E9E7E1");
+        /// <summary>Pencil line and the darkest value. Used instead of black.</summary>
+        public static readonly Color Pencil = Hex("3A3D42");
+        /// <summary>Accent: white light for energy, the rope, gates and success.</summary>
+        public static readonly Color Glow = Hex("FFFFFF");
+
+        // Suit trims the player can pick. Low saturation so they sit inside the palette.
+        public static readonly Color TrimCopper = Hex("C9743A");
+        public static readonly Color TrimTeal = Hex("3F8F8A");
+        public static readonly Color TrimIndigo = Hex("4A5A9A");
+        public static readonly Color TrimWine = Hex("8E3B4A");
+
+        // Light story.
+        public static readonly Color KeyLight = Hex("FFF2DC");
+        public static readonly Color AmbientSky = Hex("DCE3EA");
+        public static readonly Color AmbientEquator = Hex("B9B7B2");
+        public static readonly Color AmbientGround = Hex("6B6258");
+
+        public static Color WithAlpha(Color c, float a)
+        {
+            c.a = a;
+            return c;
+        }
+
+        static Color Hex(string hex)
+        {
+            ColorUtility.TryParseHtmlString("#" + hex, out Color c);
+            return c;
+        }
+    }
+}
