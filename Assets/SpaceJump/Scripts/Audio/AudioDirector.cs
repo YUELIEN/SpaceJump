@@ -9,7 +9,7 @@ namespace SpaceJump.Audio
         public static float Sfx = 0.9f;
     }
 
-    public enum Sfx { Land, Success, Fail, Boost, BeatHit, Star, Tick, Go }
+    public enum Sfx { Land, Success, Fail, Boost, BeatHit, Star, Tick, Go, Punch, Whoosh }
 
     /// <summary>
     /// Placeholder audio, generated in code: a fixed-tempo music loop that starts exactly on the
@@ -47,6 +47,8 @@ namespace SpaceJump.Audio
             _clips[(int)Sfx.Star] = Chime("star", new[] { 784f, 1175f }, 0.12f, 0.5f);
             _clips[(int)Sfx.Tick] = Tone("tick", 0.09f, 520f, 520f, 0.4f);
             _clips[(int)Sfx.Go] = Chime("go", new[] { 523f, 784f, 1047f }, 0.07f, 0.55f);
+            _clips[(int)Sfx.Punch] = Thump("punch");
+            _clips[(int)Sfx.Whoosh] = Rush("whoosh", 0.16f, 0.3f);
         }
 
         AudioSource NewSource(string name, bool loop)
@@ -185,6 +187,47 @@ namespace SpaceJump.Audio
                 phase += 2 * Mathf.PI * Mathf.Lerp(fromHz, toHz, t) / Rate;
                 float env = Mathf.Min(1f, t * 40f) * (1f - t);
                 data[i] = (Mathf.Sin((float)phase) + noise * ((float)rng.NextDouble() * 2f - 1f)) * env * gain;
+            }
+            return ToClip(name, data);
+        }
+
+        // A heavy blow: a crack of noise on top of a low thud that drops in pitch, and a rattle of rubble after.
+        static AudioClip Thump(string name)
+        {
+            int len = (int)(0.42f * Rate);
+            var data = new float[len];
+            var rng = new System.Random(11);
+            double phase = 0;
+            float low = 0f;
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)Rate;
+                phase += 2 * Mathf.PI * Mathf.Lerp(150f, 42f, Mathf.Clamp01(t / 0.12f)) / Rate;
+                float thud = Mathf.Sin((float)phase) * Mathf.Exp(-t * 11f);
+                float white = (float)rng.NextDouble() * 2f - 1f;
+                float crack = white * Mathf.Exp(-t * 55f);
+                // The rubble: noise with the top taken off, in a tail that dies away.
+                low += (white - low) * 0.18f;
+                float rubble = low * Mathf.Exp(-t * 9f) * Mathf.Clamp01(t / 0.03f);
+                float attack = Mathf.Min(1f, t * 900f);
+                data[i] = (float)System.Math.Tanh((thud * 1.5f + crack * 0.8f + rubble * 0.9f) * attack * 1.3f) * 0.9f;
+            }
+            return ToClip(name, data);
+        }
+
+        // Air rushing past: soft noise that swells and goes.
+        static AudioClip Rush(string name, float seconds, float gain)
+        {
+            int len = (int)(seconds * Rate);
+            var data = new float[len];
+            var rng = new System.Random(23);
+            float low = 0f;
+            for (int i = 0; i < len; i++)
+            {
+                float t = i / (float)len;
+                float white = (float)rng.NextDouble() * 2f - 1f;
+                low += (white - low) * Mathf.Lerp(0.08f, 0.45f, t);
+                data[i] = low * Mathf.Sin(Mathf.PI * t) * Mathf.Sin(Mathf.PI * t) * gain * 2.2f;
             }
             return ToClip(name, data);
         }

@@ -29,6 +29,7 @@ namespace SpaceJump.View
 
         sealed class Arm
         {
+            public TrailRenderer Streak;
             public Transform Upper, Fore;
             public float Side;      // +1 or -1 along the mecha's own x
         }
@@ -109,7 +110,7 @@ namespace SpaceJump.View
                 Transform fore = root.Find("Forearm" + sides[i]);
                 upper.SetParent(_body, true);
                 fore.SetParent(upper, true);
-                _arms[i] = new Arm { Upper = upper, Fore = fore, Side = Mathf.Sign(upper.localPosition.x) };
+                _arms[i] = new Arm { Upper = upper, Fore = fore, Side = Mathf.Sign(upper.localPosition.x), Streak = MakeStreak(fore) };
 
                 Transform thigh = root.Find("Thigh" + sides[i]);
                 Transform shin = root.Find("Shin" + sides[i]);
@@ -128,6 +129,23 @@ namespace SpaceJump.View
             _engines[0] = MakeEngine(new Vector3(0f, -1.42f, 0f), 1.15f);
             _engines[1] = MakeEngine(new Vector3(1.22f, -0.15f, -1.75f), 1.1f);
             _engines[2] = MakeEngine(new Vector3(-1.22f, -0.15f, -1.75f), 1.1f);
+        }
+
+        // The streak a fist leaves behind it as it goes out.
+        static TrailRenderer MakeStreak(Transform forearm)
+        {
+            Transform fist = Build.Group("FistStreak", forearm, new Vector3(0f, -1.34f, 0f));
+            var trail = fist.gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = Mats.Get("GlowFx");
+            trail.time = 0.16f;
+            trail.minVertexDistance = 0.05f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 0.8f), new Keyframe(1f, 0f));
+            trail.startColor = Palette.WithAlpha(Palette.Glow, 0.9f);
+            trail.endColor = Palette.WithAlpha(Palette.Copper, 0f);
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.receiveShadows = false;
+            trail.emitting = false;
+            return trail;
         }
 
         static void Unshadowed(Transform t)
@@ -244,7 +262,8 @@ namespace SpaceJump.View
                 if (_arms[i].Side != ArmSide(across)) continue;
                 _punch[i] = PunchTime;
                 // The rocket in the elbow kicks.
-                Build.Burst(_arms[i].Fore.position, Palette.Glow, 18, 4f, 0.16f);
+                Build.Burst(_arms[i].Fore.position, Palette.Glow, 24, 6f, 0.2f);
+                Feel.Whoosh();
             }
         }
 
@@ -287,6 +306,9 @@ namespace SpaceJump.View
 
         void Update()
         {
+            // On contact everything holds for an instant: fist, arm and body, exactly as they are.
+            if (Feel.Frozen) return;
+
             float dt = Time.unscaledDeltaTime;
             float time = Time.unscaledTime;
             bool tracking = _detector != null && _detector.IsCalibrated && !_detector.IsTrackingLost;
@@ -311,8 +333,9 @@ namespace SpaceJump.View
             // In flight it floats a little; on the ground it stands still.
             float drift = _flying ? Mathf.Sin(time * 1.3f) * 0.1f : 0f;
             float lean = _wobble > 0f ? Mathf.Sin(_wobble * 22f) * 11f * (_wobble / 0.9f) : 0f;
-            transform.localPosition = new Vector3(0f, _lift + drift, 0f);
-            transform.localEulerAngles = new Vector3(0f, 225f, lean + punchLean * 6f + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f));
+            // The whole machine goes with the punch: a step toward it and a lean into it.
+            transform.localPosition = new Vector3(0f, _lift + drift, 0f) + SpaceView.Across * (punchLean * 0.4f);
+            transform.localEulerAngles = new Vector3(0f, 225f, lean + punchLean * 9f + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f));
             _body.localPosition = new Vector3(0f, -_crouch, 0f);
 
             // Legs: folding for a squat (the body comes down by as much, so the feet stay where
@@ -352,6 +375,9 @@ namespace SpaceJump.View
                 up = Mathf.Lerp(up, 91f, p);
                 arm.Upper.localEulerAngles = new Vector3(0f, 0f, arm.Side * up);
                 arm.Fore.localEulerAngles = new Vector3(bend * (1f - p), 0f, arm.Side * elbow * (1f - p));
+                // The fist swells as it lands, and leaves a streak on the way out.
+                arm.Fore.localScale = Vector3.one * (1f + 0.22f * p);
+                arm.Streak.emitting = _punch[i] > PunchTime - PunchReach - 0.03f;
             }
 
             // The head looks about a little, and shakes when hit.

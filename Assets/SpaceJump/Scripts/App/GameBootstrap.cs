@@ -48,6 +48,7 @@ namespace SpaceJump
             Flow.Init(Keyboard, motionConfig, level, rules, audioDirector);
 
             Transform stage = StageView.BuildStage(null);
+            Feel.Create(audioDirector);
             Mecha = MechaView.Create(stage, Flow.Detector);
             // The pilot stands on the motion pad in the cockpit, facing the same way as the machine.
             Astronaut = AstronautView.Create(Mecha.Cockpit, Flow.Detector,

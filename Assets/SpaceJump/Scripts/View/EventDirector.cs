@@ -237,7 +237,8 @@ namespace SpaceJump.View
         LineRenderer _warning;
         MechaView _mecha;
         Transform _stage;
-        bool _smashed;
+        bool _struck, _smashed;
+        double _struckAt;
         const float Radius = 0.85f;
         const float StartAcross = 12.5f;   // off the right of the screen
         const float Reach = 6.1f;          // as far out as the fist reaches: it gets here as the window closes
@@ -307,8 +308,25 @@ namespace SpaceJump.View
                 {
                     // It flies on into the fist that is coming out to meet it, and breaks there.
                     if (_smashed) return;
-                    transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint(1f), Mathf.Clamp01(t / MechaView.PunchReach));
-                    if (t >= MechaView.PunchReach) Smash();
+                    if (!_struck)
+                    {
+                        transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint(1f), Mathf.Clamp01(t / MechaView.PunchReach));
+                        if (t < MechaView.PunchReach) return;
+                        // Contact. The rock goes white-hot and everything holds for an instant.
+                        _struck = true;
+                        _struckAt = now;
+                        Feel.Strike(transform.position - SpaceView.Across * (Radius * 0.7f), SpaceView.Across, 1f);
+                        foreach (Renderer r in _ball.GetComponentsInChildren<Renderer>())
+                        {
+                            var white = new Material[r.sharedMaterials.Length];
+                            for (int i = 0; i < white.Length; i++) white[i] = Mats.Get("Glow");
+                            r.sharedMaterials = white;
+                        }
+                        _ball.localScale *= 1.14f;
+                        return;
+                    }
+                    if (now - _struckAt >= Feel.StopTime(1f)) Smash();
+                    return;
                 }
                 else
                 {
@@ -335,7 +353,7 @@ namespace SpaceJump.View
             _smashed = true;
             _ball.gameObject.SetActive(false);
             _trail.emitting = false;
-            Shatter(_stage, transform.position, SpaceView.Across, 11, 1f);
+            Shatter(_stage, transform.position, SpaceView.Across, 13, 1f);
         }
 
         /// <summary>
@@ -346,17 +364,18 @@ namespace SpaceJump.View
             for (int i = 0; i < pieces; i++)
             {
                 Vector3 euler = new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f));
-                Transform shard = Build.Model(Shapes[Random.Range(0, Shapes.Length)], stage, at + Random.insideUnitSphere * 0.45f * size, Random.Range(0.6f, 1.3f) * size, euler);
-                // Away from the fist, fanned out up and down and a little toward and away from the camera.
-                Vector3 dir = away * Random.Range(0.5f, 1.6f) + Vector3.up * Random.Range(-1f, 1.3f)
+                // A few big lumps and a lot of small ones.
+                float lump = i < 3 ? Random.Range(1.2f, 1.65f) : Random.Range(0.5f, 1.05f);
+                Transform shard = Build.Model(Shapes[Random.Range(0, Shapes.Length)], stage, at + Random.insideUnitSphere * 0.4f * size, lump * size, euler);
+                // Thrown hard the way the fist was going, fanned out up and down and a little toward and away from the camera.
+                Vector3 dir = away * Random.Range(0.7f, 1.6f) + Vector3.up * Random.Range(-1.1f, 1.3f)
                     + Vector3.Cross(away, Vector3.up) * Random.Range(-0.7f, 0.7f);
-                shard.gameObject.AddComponent<Shard>().Throw(dir.normalized * Random.Range(4.5f, 9f));
+                shard.gameObject.AddComponent<Shard>().Throw(dir.normalized * Random.Range(9f, 20f) * Mathf.Lerp(0.8f, 1f, size));
             }
-            Build.Burst(at, Palette.Glow, Mathf.RoundToInt(60 * size), 8f, 0.34f * size);
-            Build.Burst(at, Palette.Copper, Mathf.RoundToInt(34 * size), 5f, 0.2f);
-            Build.Burst(at, Palette.MeteorRock, Mathf.RoundToInt(30 * size), 4f, 0.24f);
-            var shake = FindAnyObjectByType<Unity.Cinemachine.CinemachineImpulseSource>();
-            if (shake != null) shake.GenerateImpulse(away * 0.16f * size);
+            Build.Burst(at, Palette.Glow, Mathf.RoundToInt(80 * size), 14f, 0.36f * size);
+            Build.Burst(at, Palette.Copper, Mathf.RoundToInt(46 * size), 9f, 0.26f);
+            Build.Burst(at, Palette.MeteorRock, Mathf.RoundToInt(40 * size), 5f, 0.44f * size);
+            Feel.Shock(at, size);
         }
     }
 
@@ -376,7 +395,8 @@ namespace SpaceJump.View
         const float Tolerance = 0.22f;   // after this long past its beat, it has been missed
         static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
 
-        enum State { Waiting, Flying, Punched, Missed, Gone }
+        enum State { Waiting, Flying, Punched, Struck, Missed, Gone }
+        const float Blow = 0.6f;         // how hard each of these lands, next to a lone meteor's 1
 
         sealed class Rock
         {
@@ -439,7 +459,7 @@ namespace SpaceJump.View
         {
             if (beat < 0 || beat >= _rocks.Length) return;
             Rock rock = _rocks[beat];
-            if (rock.State == State.Punched || rock.State == State.Gone) return;
+            if (rock.State == State.Punched || rock.State == State.Struck || rock.State == State.Gone) return;
             rock.T.gameObject.SetActive(true);
             rock.State = State.Punched;
             rock.At = now;
@@ -478,13 +498,25 @@ namespace SpaceJump.View
                         rock.T.position = Vector3.Lerp(rock.From, _mecha.PunchPoint(rock.Side), Mathf.Clamp01(t / MechaView.PunchReach));
                         if (t >= MechaView.PunchReach)
                         {
-                            rock.State = State.Gone;
-                            rock.Ball.gameObject.SetActive(false);
-                            rock.Trail.emitting = false;
-                            MeteorActor.Shatter(_stage, rock.T.position, SpaceView.Across * rock.Side, 6, 0.7f);
+                            rock.State = State.Struck;
+                            rock.At = now;
+                            Feel.Strike(rock.T.position - SpaceView.Across * (rock.Side * 0.4f), SpaceView.Across * rock.Side, Blow);
+                            foreach (Renderer r in rock.Ball.GetComponentsInChildren<Renderer>())
+                            {
+                                var white = new Material[r.sharedMaterials.Length];
+                                for (int m = 0; m < white.Length; m++) white[m] = Mats.Get("Glow");
+                                r.sharedMaterials = white;
+                            }
                         }
                         break;
                     }
+                    case State.Struck:
+                        if (now - rock.At < Feel.StopTime(Blow)) break;
+                        rock.State = State.Gone;
+                        rock.Ball.gameObject.SetActive(false);
+                        rock.Trail.emitting = false;
+                        MeteorActor.Shatter(_stage, rock.T.position, SpaceView.Across * rock.Side, 7, 0.7f);
+                        break;
                     case State.Missed:
                     {
                         // On to knock on the shoulder, then tumbling off the way it came.
@@ -538,18 +570,27 @@ namespace SpaceJump.View
         }
     }
 
-    /// <summary>A piece of a smashed meteor: thrown, tumbling, shrinking away to nothing.</summary>
+    /// <summary>A piece of a smashed meteor: thrown hard, slowing, tumbling, shrinking away to nothing.</summary>
     public sealed class Shard : MonoBehaviour
     {
-        const float Life = 1.0f;
+        const float Life = 0.9f;
         Vector3 _velocity, _spin;
         float _age, _size;
 
         public void Throw(Vector3 velocity)
         {
             _velocity = velocity;
-            _spin = Random.insideUnitSphere * 540f;
+            _spin = Random.insideUnitSphere * 900f;
             _size = transform.localScale.x;
+            var trail = gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = Mats.Get("GlowFx");
+            trail.time = 0.14f;
+            trail.minVertexDistance = 0.06f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 0.34f * _size), new Keyframe(1f, 0f));
+            trail.startColor = Palette.WithAlpha(Palette.Glow, 0.9f);
+            trail.endColor = Palette.WithAlpha(Palette.Copper, 0f);
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.receiveShadows = false;
         }
 
         void Update()
@@ -557,11 +598,11 @@ namespace SpaceJump.View
             float dt = Time.deltaTime;
             _age += dt;
             if (_age >= Life) { Destroy(gameObject); return; }
-            _velocity *= Mathf.Clamp01(1f - 1.2f * dt);
+            _velocity *= Mathf.Exp(-3.2f * dt);
             transform.position += _velocity * dt;
             transform.Rotate(_spin * dt, Space.World);
             float k = _age / Life;
-            transform.localScale = Vector3.one * _size * (1f - k * k);
+            transform.localScale = Vector3.one * _size * (1f - k * k * k);
         }
     }
 

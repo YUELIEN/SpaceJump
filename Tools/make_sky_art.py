@@ -187,3 +187,31 @@ constellation("Constellation2", 8, [(60, 130), (190, 90), (260, 220), (390, 250)
 comet("Comet", 9)
 orbit("Orbit", 10)
 print("sky art written to", OUT)
+
+
+def impact(name, seed, points=11):
+    """The comic-book burst at the moment a fist lands: a white spiky star with a copper edge."""
+    from PIL import ImageDraw
+    rnd = random.Random(seed)
+    big = 1024
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = cy = big / 2
+
+    def star(scale):
+        pts = []
+        state = random.Random(seed)
+        for i in range(points * 2):
+            a = math.pi * i / points
+            r = (0.47 * state.uniform(0.74, 1.0)) if i % 2 == 0 else 0.2 * state.uniform(0.85, 1.15)
+            pts.append((cx + math.cos(a) * r * big * scale, cy + math.sin(a) * r * big * scale))
+        return pts
+
+    draw.polygon(star(1.0), fill=(201, 116, 58, 255))      # copper edge
+    draw.polygon(star(0.86), fill=(255, 255, 255, 255))    # white heart
+    draw.polygon(star(0.4), fill=(255, 236, 200, 255))     # warm middle
+    img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, name + ".png"))
+
+
+impact("Impact", 5)
+print("impact art written")
