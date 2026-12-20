@@ -54,8 +54,7 @@ namespace SpaceJump.Motion
         float _torso = 1f;
 
         // Smoothing
-        readonly Queue<float> _hWindow = new Queue<float>();
-        float _hSum;
+        readonly Queue<KeyValuePair<double, float>> _hWindow = new Queue<KeyValuePair<double, float>>();
 
         // Tracking
         double _lostSince = -1;
@@ -137,7 +136,7 @@ namespace SpaceJump.Motion
 
             float hipY = MidY(frame, PoseLandmark.LeftHip, PoseLandmark.RightHip);
             float raw = (_baseHipY - hipY) / _torso;
-            HipHeight = Smooth(raw);
+            HipHeight = Smooth(t, raw);
 
             UpdateIdle(t, hipY);
             UpdateSquat(t);
@@ -375,19 +374,20 @@ namespace SpaceJump.Motion
 
         // ── Helpers ──────────────────────────────────────────────────────
 
-        float Smooth(float raw)
+        // The average of the last moments' readings: by time, so that it takes out the same
+        // jitter and no more whether the camera gives 30 pictures a second or 15.
+        float Smooth(double t, float raw)
         {
-            int n = Math.Max(1, _cfg.hipSmoothFrames);
-            _hWindow.Enqueue(raw);
-            _hSum += raw;
-            while (_hWindow.Count > n) _hSum -= _hWindow.Dequeue();
-            return _hSum / _hWindow.Count;
+            _hWindow.Enqueue(new KeyValuePair<double, float>(t, raw));
+            while (_hWindow.Count > 1 && t - _hWindow.Peek().Key > _cfg.hipSmoothSeconds) _hWindow.Dequeue();
+            float sum = 0f;
+            foreach (KeyValuePair<double, float> sample in _hWindow) sum += sample.Value;
+            return sum / _hWindow.Count;
         }
 
         void ClearSmoothing()
         {
             _hWindow.Clear();
-            _hSum = 0f;
         }
 
         void ResetMotionState()

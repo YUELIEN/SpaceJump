@@ -28,8 +28,8 @@ namespace SpaceJump.Motion
         public float calibMoveMax = 0.08f;
 
         [Header("Smoothing")]
-        [Tooltip("Frames in the moving average of hip height.")]
-        public int hipSmoothFrames = 5;
+        [Tooltip("Hip height is averaged over this many seconds. By time, not by frames: children skip at 100 to 130 jumps a minute, and a slow camera must not blur that away.")]
+        public float hipSmoothSeconds = 0.12f;
 
         [Header("Jump")]
         public float jumpRise = 0.12f;

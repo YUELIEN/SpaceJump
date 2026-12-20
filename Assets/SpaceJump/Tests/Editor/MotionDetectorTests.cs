@@ -135,6 +135,37 @@ namespace SpaceJump.Tests
             Assert.AreEqual(0, _det.JumpCount);
         }
 
+        // Primary-school children skip rope at about 100 to 130 jumps a minute. Every one of those
+        // quick small hops has to count, also when the camera only manages 15 pictures a second.
+        [TestCase(100f, 30f)]
+        [TestCase(130f, 30f)]
+        [TestCase(100f, 20f)]
+        [TestCase(130f, 20f)]
+        [TestCase(100f, 15f)]
+        [TestCase(130f, 15f)]
+        public void SkippingRope_CountsEveryJump(float perMinute, float fps)
+        {
+            _det.BeginCalibration(_cfg.calibHoldSeconds);
+            for (int i = 0; i < (int)((_cfg.calibHoldSeconds + 0.5f) * fps); i++) { _det.Process(Frame(_t, 0f)); _t += 1.0 / fps; }
+            Assert.IsTrue(_det.IsCalibrated);
+
+            // In the air for 60% of each cycle, a hop of a fifth of the torso (about 7 cm for a
+            // child); on the ground, knees giving a little, for the rest.
+            const int jumps = 20;
+            const float peak = 0.2f;
+            float cycle = 60f / perMinute, air = cycle * 0.6f;
+            double start = _t;
+            while (_t - start < jumps * cycle)
+            {
+                float x = (float)((_t - start) % cycle);
+                float h = x < air ? peak * Mathf.Sin(Mathf.PI * x / air) : -0.04f * Mathf.Sin(Mathf.PI * (x - air) / (cycle - air));
+                _det.Process(Frame(_t, h));
+                _t += 1.0 / fps;
+            }
+            for (int i = 0; i < (int)(0.6f * fps); i++) { _det.Process(Frame(_t, 0f)); _t += 1.0 / fps; }
+            Assert.AreEqual(jumps, _det.JumpCount);
+        }
+
         [Test]
         public void SmallBounce_BelowThreshold_IsNotAJump()
         {
