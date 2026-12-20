@@ -189,12 +189,50 @@ class Model:
             bmesh.ops.bevel(part, geom=part.edges[:], offset=bevel, segments=1, affect="EDGES", profile=0.5)
         self.add_bmesh(part, mat, matrix)
 
+    def arc_solid(self, profile, arc, out, inside, top, cut, matrix=None, segments=48):
+        """
+        A solid swept only part of the way round Z, like a wall with a section cut out.
+        profile is a closed outline of (radius, z); arc is (start, end) in degrees. The four
+        materials go on the faces looking outward, inward, up or down, and on the two cut ends.
+        """
+        part = bmesh.new()
+        n = len(profile)
+        steps = max(2, int(round(segments * (arc[1] - arc[0]) / 360.0)))
+        rings = []
+        for i in range(steps + 1):
+            a = math.radians(arc[0] + (arc[1] - arc[0]) * i / steps)
+            rings.append([part.verts.new((r * math.cos(a), r * math.sin(a), z)) for r, z in profile])
+        for i in range(steps):
+            for k in range(n):
+                k2 = (k + 1) % n
+                part.faces.new((rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]))
+        part.faces.new(rings[0])
+        part.faces.new(list(reversed(rings[-1])))
+        bmesh.ops.recalc_face_normals(part, faces=part.faces[:])
+        part.normal_update()
+        part.faces.index_update()
+        mats = []
+        for f in part.faces:
+            c = f.calc_center_median()
+            radial = Vector((c.x, c.y, 0.0))
+            d = f.normal.dot(radial.normalized()) if radial.length > 1e-6 else 0.0
+            if abs(f.normal.z) > 0.55:
+                mats.append(top)
+            elif d > 0.3:
+                mats.append(out)
+            elif d < -0.3:
+                mats.append(inside)
+            else:
+                mats.append(cut)
+        self.add_bmesh(part, mats, matrix)
+
     def cylinder(self, radius, z0, z1, mat, matrix=None, segments=16):
         self.lathe([(0, z0), (radius, z0), (radius, z1), (0, z1)], mat, matrix, segments)
 
     # ── Output ───────────────────────────────────────────────────────────
 
-    def build(self):
+    def build(self, origin=(0.0, 0.0, 0.0), parent=None):
+        """origin is where the object sits, in its parent's space (or the world's): the mesh is built around it."""
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts[:], dist=1e-5)
         mesh = bpy.data.meshes.new(self.name)
         self.bm.to_mesh(mesh)
@@ -206,6 +244,9 @@ class Model:
         mesh.update()
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
+        obj.location = origin
+        if parent is not None:
+            obj.parent = parent
         return obj
 
 
@@ -217,6 +258,16 @@ def ogive(radius, z0, z1, steps=9):
     for i in range(1, steps):
         t = i / steps
         pts.append((radius * math.cos(t * math.pi / 2) ** 0.85, z0 + (z1 - z0) * math.sin(t * math.pi / 2)))
+    pts.append((0.0, z1))
+    return pts
+
+
+def nose(radius, z0, z1, steps=10):
+    """Points along a rocket's pointed nose from (radius, z0) up to the tip (0, z1): two arcs meeting in a point."""
+    pts = []
+    for i in range(1, steps):
+        t = i / steps
+        pts.append((radius * (1 - t) ** 0.62, z0 + (z1 - z0) * (1 - (1 - t) ** 1.35)))
     pts.append((0.0, z1))
     return pts
 
@@ -464,6 +515,129 @@ def make_blackhole_disc():
     return m.build()
 
 
+def make_mecha():
+    """
+    The rocket mecha, as separate parts so the game can move them. Front is -Y.
+    Every part is its own object with its origin at its joint; the game puts them in a hierarchy.
+    The origin is the middle of the cockpit floor: the torso is a rocket body with a section
+    of its wall cut away, so the pilot on the motion pad inside can be seen.
+    """
+    parts = []
+
+    # ── Torso: the cut-away rocket body ──
+    t = Model("Torso")
+    kept = (-20.0, 200.0)       # the wall that is left; the gap faces the front
+    gap = (200.0, 340.0)
+    t.arc_solid([(1.45, 0.0), (1.6, 0.0), (1.6, 2.8), (1.45, 2.8)], kept, "Suit", "Stone", "StoneDark", "Copper")
+    t.arc_solid([(1.45, 0.0), (1.6, 0.0), (1.6, 0.3), (1.45, 0.3)], gap, "Suit", "Stone", "Copper", "Copper")
+    t.arc_solid([(1.6, 2.38), (1.67, 2.38), (1.67, 2.52), (1.6, 2.52)], kept, "CopperDark", "CopperDark", "CopperDark", "CopperDark")
+    t.arc_solid([(1.6, 0.42), (1.67, 0.42), (1.67, 0.56), (1.6, 0.56)], kept, "Copper", "Copper", "Copper", "Copper")
+    # Floor, belt, collar.
+    t.lathe([(0, -0.2), (1.6, -0.2), (1.6, 0.0), (0, 0.0)], ["StoneDark", "Suit", "Stone"], segments=48)
+    t.lathe([(1.6, -0.16), (1.68, -0.14), (1.68, -0.02), (1.6, 0.0)], "Copper", segments=48)
+    t.lathe([(0, 2.8), (1.72, 2.8), (1.72, 2.98), (1.2, 3.05), (0, 3.05)], ["Stone", "Copper", "StoneDark", "StoneDark"], segments=48)
+    # The motion pad the pilot stands on.
+    pad = T(0, -0.3, 0)
+    t.lathe([(0, 0.0), (0.8, 0.0), (0.8, 0.05), (0, 0.05)], ["Stone", "CopperDark", "StoneDark"], pad, 32)
+    t.torus(0.8, 0.03, "Copper", pad @ T(0, 0, 0.05), 36, 8)
+    t.lathe([(0.56, 0.05), (0.63, 0.05), (0.63, 0.062), (0.56, 0.062)], "Glow", pad, 32)
+    # A console round the back wall, with lit screens and a row of buttons.
+    t.arc_solid([(0.92, 0.0), (1.45, 0.0), (1.45, 0.78), (0.92, 0.5)], (38.0, 142.0), "StoneDark", "StoneDark", "Pencil", "StoneDark")
+    for angle, width in ((62.0, 0.34), (90.0, 0.42), (118.0, 0.34)):
+        place = R("Z", angle - 90) @ T(0, 1.2, 0.655) @ R("X", 27.5)
+        t.box((width, 0.3, 0.03), "Glow", place, bevel=0.008)
+    for angle in (48.0, 76.0, 104.0, 132.0):
+        place = R("Z", angle - 90) @ T(0, 1.0, 0.56)
+        t.sphere(0.04, "Copper", place, 1)
+    # Two posts either side of the pad: the cables to the pilot's suit run from their tops.
+    for side in (-1, 1):
+        t.cylinder(0.045, 0.0, 1.2, "Chrome", T(side * 1.0, 0.45, 0), 10)
+        t.sphere(0.09, "Copper", T(side * 1.0, 0.45, 1.22), 2)
+        t.lathe([(0, 0), (0.14, 0), (0.1, 0.08), (0, 0.08)], "StoneDark", T(side * 1.0, 0.45, 0), 12)
+    # Hips and the main engine.
+    t.lathe([(0, -0.95), (1.05, -0.95), (1.6, -0.2)], ["StoneDark", "StoneDark"], segments=48)
+    t.lathe([(0, -1.08), (0.15, -1.08), (0.31, -1.42), (0.34, -1.42), (0.28, -1.15), (0.24, -0.94), (0, -0.94)],
+            ["Glow", "CopperDark", "CopperDark", "CopperDark", "CopperDark", "CopperDark"], segments=28)
+    # Shoulder mounts.
+    for side in (-1, 1):
+        t.box((0.34, 0.8, 0.8), "StoneDark", T(side * 1.7, 0.1, 2.3), bevel=0.06)
+    # Two boosters on the back: small rockets, noses up above the shoulders.
+    for side in (-1, 1):
+        b = T(side * 1.22, 1.75, 0)
+        body = [(0, 0.3), (0.46, 0.3), (0.46, 3.15)] + nose(0.46, 3.15, 4.3)
+        t.lathe(body, ["Suit", "Suit"] + ["Copper"] * (len(body) - 3), b, 28)
+        t.lathe([(0.455, 0.42), (0.49, 0.43), (0.49, 0.55), (0.455, 0.56)], "Copper", b, 28)
+        t.lathe([(0.455, 3.0), (0.49, 3.01), (0.49, 3.13), (0.455, 3.14)], "CopperDark", b, 28)
+        t.lathe([(0.455, 2.55), (0.48, 2.56), (0.48, 2.64), (0.455, 2.65)], "StoneDark", b, 28)
+        t.lathe([(0, 0.2), (0.14, 0.2), (0.3, -0.15), (0.33, -0.15), (0.26, 0.12), (0.2, 0.32), (0, 0.32)],
+                ["Glow", "CopperDark", "CopperDark", "CopperDark", "CopperDark", "CopperDark"], b, 24)
+        for turn in (90 - side * 35, 90 + side * 75):
+            t.prism([(0.44, 0.35), (0.92, 0.05), (0.94, 0.5), (0.46, 1.25)], 0.06, "Copper", b @ R("Z", turn), bevel=0.012)
+        t.box((0.34, 0.5, 0.34), "StoneDark", T(side * 1.1, 1.45, 1.4), bevel=0.04)
+        t.box((0.34, 0.5, 0.34), "StoneDark", T(side * 1.1, 1.45, 2.5), bevel=0.04)
+    torso = t.build()
+    parts.append(torso)
+
+    # ── Lamps along the front sill: the stored energy ──
+    for i in range(5):
+        lamp = Model("Lamp%d" % i)
+        a = 226.0 + i * 22.0
+        lamp.box((0.26, 0.14, 0.12), "StoneDark", R("Z", a + 90), bevel=0.02)
+        parts.append(lamp.build((1.535 * math.cos(math.radians(a)), 1.535 * math.sin(math.radians(a)), 0.34)))
+
+    # ── Head: the rocket's nose, with a visor and two bright eyes ──
+    h = Model("Head")
+    dome = [(0, 0.0), (1.15, 0.0), (1.15, 0.3)] + nose(1.15, 0.3, 1.75)
+    h.lathe(dome, ["StoneDark", "Copper"] + ["Copper"] * (len(dome) - 3), segments=44)
+    h.lathe([(1.145, 0.02), (1.2, 0.03), (1.2, 0.17), (1.145, 0.18)], "CopperDark", segments=44)
+    h.arc_solid([(1.0, 0.34), (1.19, 0.34), (1.1, 0.8), (0.9, 0.8)], (222.0, 318.0), "Pencil", "Pencil", "Pencil", "Pencil")
+    for angle in (251.0, 289.0):
+        h.sphere(0.17, "Glow", R("Z", angle) @ T(1.12, 0, 0.57) @ R("Y", 11) @ Matrix.Diagonal((0.38, 1.0, 1.25, 1.0)), 2)
+    h.sphere(0.1, "Glow", T(0, 0, 1.76), 2)
+    for side in (-1, 1):
+        h.lathe([(0, 0), (0.18, 0), (0.18, 0.12), (0, 0.12)], "CopperDark", T(side * 1.08, 0.1, 0.5) @ R("Y", 90 * side), 14)
+    head = h.build((0, 0, 3.05))
+    parts.append(head)
+
+    # ── Arms: shoulder, upper arm; elbow, forearm, fist ──
+    for name, side in (("L", -1), ("R", 1)):
+        u = Model("UpperArm" + name)
+        u.sphere(0.5, "Copper", None, 3)
+        u.lathe([(0, -1.02), (0.3, -1.02), (0.32, -0.3), (0, -0.3)], ["StoneDark", "Suit", "Suit"], segments=24)
+        u.lathe([(0.315, -0.62), (0.35, -0.61), (0.35, -0.5), (0.315, -0.49)], "StoneDark", segments=24)
+        upper = u.build((side * 2.12, 0.1, 2.3))
+        f = Model("Forearm" + name)
+        f.sphere(0.36, "StoneDark", None, 3)
+        f.lathe([(0, -1.0), (0.46, -1.0), (0.44, -0.86), (0.33, -0.12), (0, -0.12)], ["StoneDark", "Suit", "Suit", "Suit"], segments=24)
+        f.lathe([(0.445, -0.98), (0.5, -0.97), (0.5, -0.82), (0.445, -0.81)], "Copper", segments=24)
+        f.box((0.62, 0.62, 0.52), "StoneDark", T(0, 0, -1.26), bevel=0.11)
+        f.box((0.2, 0.3, 0.3), "StoneDark", T(-side * 0.36, -0.12, -1.2), bevel=0.06)
+        for k in range(3):
+            f.box((0.17, 0.08, 0.3), "Pencil", T((k - 1) * 0.2, -0.31, -1.3), bevel=0.02)
+        fore = f.build((side * 2.12, 0.1, 1.2))
+        parts += [upper, fore]
+
+    # ── Legs: hip, thigh; knee, shin; boot. Thigh and shin are the same length, so a squat keeps the feet in place ──
+    for name, side in (("L", -1), ("R", 1)):
+        g = Model("Thigh" + name)
+        g.sphere(0.4, "StoneDark", None, 3)
+        g.lathe([(0, -0.78), (0.33, -0.78), (0.36, -0.12), (0, -0.12)], ["StoneDark", "Suit", "Suit"], segments=24)
+        thigh = g.build((side * 0.72, 0.0, -0.9))
+        k = Model("Shin" + name)
+        k.sphere(0.37, "Copper", None, 3)
+        k.lathe([(0, -0.78), (0.5, -0.78), (0.47, -0.6), (0.34, -0.1), (0, -0.1)], ["StoneDark", "Suit", "Suit", "Suit"], segments=24)
+        k.lathe([(0.48, -0.76), (0.53, -0.75), (0.53, -0.62), (0.48, -0.61)], "Copper", segments=24)
+        shin = k.build((side * 0.72, 0.0, -1.7))
+        b = Model("Foot" + name)
+        b.sphere(0.3, "StoneDark", None, 2)
+        b.box((0.78, 1.12, 0.32), "StoneDark", T(0, -0.16, -0.12), bevel=0.09)
+        b.box((0.8, 0.3, 0.2), "Copper", T(0, -0.62, -0.16), bevel=0.05)
+        b.lathe([(0, -0.3), (0.2, -0.3), (0.2, -0.26), (0, -0.26)], "Glow", T(0, -0.1, 0), 14)
+        foot = b.build((side * 0.72, 0.0, -2.5))
+        parts += [thigh, shin, foot]
+    return parts
+
+
 # ── Export ───────────────────────────────────────────────────────────────
 
 def export(obj):
@@ -481,6 +655,21 @@ def export(obj):
     size = obj.dimensions
     print("EXPORTED %s tris=%d size=(%.2f, %.2f, %.2f) mats=%s" % (
         obj.name, tris, size.x, size.y, size.z, ",".join(m.name for m in obj.data.materials)))
+
+
+def export_group(name, objects):
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.export_scene.fbx(
+        filepath=os.path.join(OUT_DIR, name + ".fbx"), use_selection=True, object_types={"MESH"},
+        axis_forward="-Z", axis_up="Y", bake_space_transform=True,
+        apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS",
+        mesh_smooth_type="OFF", use_mesh_modifiers=False, add_leaf_bones=False, bake_anim=False)
+    tris = sum(len(p.vertices) - 2 for o in objects for p in o.data.polygons)
+    print("EXPORTED %s parts=%d tris=%d" % (name, len(objects), tris))
 
 
 def preview(objects, out_dir, size=420, samples=24, transparent=False, sun_power=3.0, ambient=0.9):
@@ -513,16 +702,25 @@ def preview(objects, out_dir, size=420, samples=24, transparent=False, sun_power
     scene.camera = cam
     direction = Vector((-1, -1, 0.816)).normalized()  # the eye, as seen from the model
     for obj in objects:
+        # An entry is one object, or (name, objects, eye direction) for a model made of several parts.
+        group = [obj]
+        eye = direction
+        if isinstance(obj, tuple):
+            name, group, eye = obj
+            eye = Vector(eye).normalized()
+        else:
+            name = obj.name
         for o in scene.objects:
             if o.type == "MESH":
-                o.hide_render = o is not obj
-        corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
-        centre = sum(corners, Vector()) / 8
+                o.hide_render = o not in group
+        bpy.context.view_layer.update()
+        corners = [o.matrix_world @ Vector(c) for o in group for c in o.bound_box]
+        centre = sum(corners, Vector()) / len(corners)
         radius = max((c - centre).length for c in corners)
-        cam.location = centre + direction * 30
-        cam.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+        cam.location = centre + eye * 30
+        cam.rotation_euler = (-eye).to_track_quat("-Z", "Y").to_euler()
         cam_data.ortho_scale = radius * (2.05 if transparent else 2.3)
-        scene.render.filepath = os.path.join(out_dir, obj.name + ".png")
+        scene.render.filepath = os.path.join(out_dir, name + ".png")
         bpy.ops.render.render(write_still=True)
 
 
@@ -546,12 +744,18 @@ models = [
 ]
 for model in models:
     export(model)
+mecha = make_mecha()
+export_group("Mecha", mecha)
 if PREVIEW_DIR:
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     preview(models, PREVIEW_DIR)
+    # The mecha from the front, the way the game's camera sees it, and from behind.
+    preview([("MechaFront", mecha, (0, -1, 0.707)), ("MechaBack", mecha, (0.6, 1, 0.5))], PREVIEW_DIR, size=900, samples=32)
 if CARD_DIR:
     # Pictures for the planet cards: the planets themselves, on a clear background.
     os.makedirs(CARD_DIR, exist_ok=True)
+    for o in mecha:
+        o.hide_render = True
     by_name = {o.name: o for o in models}
     hole = Model("CardBlackHole", sharp_angle=60)
     hole.sphere(1.0, "Pencil", None, 4)

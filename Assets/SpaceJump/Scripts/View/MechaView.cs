@@ -1,0 +1,368 @@
+using SpaceJump.Motion;
+using UnityEngine;
+
+namespace SpaceJump.View
+{
+    /// <summary>
+    /// The rocket mecha. Its body is a rocket with a section of the wall cut away, so the cockpit
+    /// inside can be seen: the little astronaut stands on a motion pad there, and whatever the
+    /// player does the astronaut does, and the mecha does it too. A jump fires the foot jets and
+    /// lifts the whole machine, a squat folds its legs, a raised hand raises its arm.
+    ///
+    /// The model comes from Blender as loose parts with their origins at the joints; the
+    /// hierarchy is put together here.
+    /// </summary>
+    public sealed class MechaView : MonoBehaviour
+    {
+        public const float FeetY = -2.8f;         // the soles, below the cockpit floor
+        const float LegLength = 0.8f;             // hip to knee, and knee to ankle
+        const float JumpScale = 2.2f;             // the same as the astronaut's
+        const float MaxLift = 1.8f;
+        const float MaxCrouch = 1.2f;
+        static readonly Vector3 PadCentre = new Vector3(0f, 0.065f, 0.3f);
+
+        sealed class Leg
+        {
+            public Transform Thigh, Shin, Foot, Jet;
+        }
+
+        sealed class Arm
+        {
+            public Transform Upper, Fore;
+            public float Side;      // +1 or -1 along the mecha's own x
+        }
+
+        sealed class Engine
+        {
+            public Transform Flame, Halo;
+            public ParticleSystem Exhaust;
+        }
+
+        MotionDetector _detector;
+        Transform _body, _head;
+        readonly Leg[] _legs = new Leg[2];
+        readonly Arm[] _arms = new Arm[2];
+        readonly Renderer[] _lamps = new Renderer[5];
+        readonly Engine[] _engines = new Engine[3];
+        LineRenderer[] _cables;
+        Transform[] _cableEnds;
+        Vector3[] _cableStarts;
+
+        float _thrust;
+        bool _flying;
+        float _hop, _duck;          // seconds left of the helped moves
+        float _wobble;              // seconds left of the shake after being hit
+        float _cheer;
+        float _armUp, _crouch, _lift;
+
+        /// <summary>The middle of the motion pad on the cockpit floor. The crew stand here.</summary>
+        public Transform Cockpit { get; private set; }
+
+        /// <summary>Where the feet are now, in the world.</summary>
+        public Vector3 Feet => transform.position + Vector3.up * FeetY;
+
+        /// <summary>Places for rescued friends: two beside the pilot, three up on the console.</summary>
+        public static Vector3 Seat(int index)
+        {
+            switch (index % 5)
+            {
+                case 0: return new Vector3(-1f, 0.3f, 0.08f);
+                case 1: return new Vector3(1f, 0.3f, 0.08f);
+                case 2: return new Vector3(0f, 0.86f, -1.34f);
+                case 3: return new Vector3(-0.6f, 0.86f, -1.2f);
+                default: return new Vector3(0.6f, 0.86f, -1.2f);
+            }
+        }
+
+        public static MechaView Create(Transform parent, MotionDetector detector)
+        {
+            Transform root = Build.Model("Mecha", parent, Vector3.zero, 1f, new Vector3(0f, 225f, 0f)); // facing the camera
+            var view = root.gameObject.AddComponent<MechaView>();
+            view._detector = detector;
+            view.Assemble();
+            return view;
+        }
+
+        // ── Building ─────────────────────────────────────────────────────
+
+        void Assemble()
+        {
+            Transform root = transform;
+            _body = Build.Group("Body", root);
+            Transform torso = root.Find("Torso");
+            torso.SetParent(_body, true);
+            _head = root.Find("Head");
+            _head.SetParent(_body, true);
+            for (int i = 0; i < _lamps.Length; i++)
+            {
+                Transform lamp = root.Find("Lamp" + i);
+                lamp.SetParent(_body, true);
+                _lamps[i] = lamp.GetComponent<Renderer>();
+            }
+
+            string[] sides = { "L", "R" };
+            for (int i = 0; i < 2; i++)
+            {
+                Transform upper = root.Find("UpperArm" + sides[i]);
+                Transform fore = root.Find("Forearm" + sides[i]);
+                upper.SetParent(_body, true);
+                fore.SetParent(upper, true);
+                _arms[i] = new Arm { Upper = upper, Fore = fore, Side = Mathf.Sign(upper.localPosition.x) };
+
+                Transform thigh = root.Find("Thigh" + sides[i]);
+                Transform shin = root.Find("Shin" + sides[i]);
+                Transform foot = root.Find("Foot" + sides[i]);
+                thigh.SetParent(_body, true);
+                shin.SetParent(thigh, true);
+                foot.SetParent(shin, true);
+                Transform jet = Build.Model("Flame", foot, new Vector3(0f, -0.3f, 0.1f), 1f);
+                Unshadowed(jet);
+                _legs[i] = new Leg { Thigh = thigh, Shin = shin, Foot = foot, Jet = jet };
+            }
+
+            Cockpit = Build.Group("Cockpit", _body, PadCentre);
+
+            // The main engine under the hips and the two boosters on the back.
+            _engines[0] = MakeEngine(new Vector3(0f, -1.42f, 0f), 1.15f);
+            _engines[1] = MakeEngine(new Vector3(1.22f, -0.15f, -1.75f), 1.1f);
+            _engines[2] = MakeEngine(new Vector3(-1.22f, -0.15f, -1.75f), 1.1f);
+        }
+
+        static void Unshadowed(Transform t)
+        {
+            foreach (Renderer r in t.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+        }
+
+        Engine MakeEngine(Vector3 nozzle, float size)
+        {
+            var e = new Engine();
+            Transform mount = Build.Group("Engine", _body, nozzle);
+            mount.localScale = Vector3.one * size;
+            e.Flame = Build.Model("Flame", mount, Vector3.zero);
+            e.Halo = Build.Model("Flame", mount, Vector3.zero);
+            Renderer halo = e.Halo.GetComponentInChildren<Renderer>();
+            halo.sharedMaterial = Mats.Get("GlowFx");
+            Build.SetColor(halo, Palette.WithAlpha(Palette.Copper, 0.4f));
+            Unshadowed(mount);
+            e.Exhaust = MakeExhaust(mount);
+            return e;
+        }
+
+        static ParticleSystem MakeExhaust(Transform mount)
+        {
+            var go = new GameObject("Exhaust");
+            go.transform.SetParent(mount, false);
+            go.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            ParticleSystem.MainModule main = ps.main;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(5f, 10f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.1f, 0.26f);
+            main.startColor = Color.white;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 200;
+
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.rateOverTime = 0f;
+
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 9f;
+            shape.radius = 0.18f;
+
+            ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
+            col.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Palette.Glow, 0f), new GradientColorKey(Palette.Copper, 0.6f), new GradientColorKey(Palette.CopperDark, 1f) },
+                new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0.5f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            col.color = gradient;
+
+            ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
+            sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.2f));
+
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = Mats.Get("ParticleFx");
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ps.Play();
+            return ps;
+        }
+
+        /// <summary>
+        /// The pilot's harness: two cables from the posts beside the pad to the given points on
+        /// the pilot (its hands), so the link between pilot and machine can be seen.
+        /// </summary>
+        public void Harness(Transform left, Transform right)
+        {
+            _cableEnds = new[] { left, right };
+            _cableStarts = new[] { new Vector3(-1f, 1.24f, -0.45f), new Vector3(1f, 1.24f, -0.45f) };
+            _cables = new LineRenderer[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject("Cable");
+                go.transform.SetParent(_body, false);
+                var lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 8;
+                lr.widthMultiplier = 0.035f;
+                lr.sharedMaterial = Mats.Get("CopperLine");
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                _cables[i] = lr;
+            }
+        }
+
+        // ── What the game tells it ───────────────────────────────────────
+
+        /// <summary>How hard the engines burn (0 on the ground) and how many of the five energy lamps are lit.</summary>
+        public void SetEngines(float thrust, int lamps, bool flying)
+        {
+            _thrust = thrust;
+            _flying = flying;
+            for (int i = 0; i < _lamps.Length; i++)
+                _lamps[i].sharedMaterial = Mats.Get(i < lamps ? "Glow" : "StoneDark");
+        }
+
+        /// <summary>A helped jump: the meteor passes under the feet.</summary>
+        public void Hop() { _hop = HopTime; }
+
+        /// <summary>A helped duck: the satellite passes over the head.</summary>
+        public void Duck() { _duck = DuckTime; }
+
+        /// <summary>Hit by something: a wobble, nothing breaks.</summary>
+        public void Bump() { _wobble = 0.9f; }
+
+        public void Cheer() { _cheer = 1f; }
+
+        const float HopTime = 1.0f;
+        const float DuckTime = 1.0f;
+
+        // ── Every frame ──────────────────────────────────────────────────
+
+        static float Bell(float left, float total)
+        {
+            if (left <= 0f) return 0f;
+            float k = 1f - left / total;
+            return Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI);
+        }
+
+        void Update()
+        {
+            float dt = Time.unscaledDeltaTime;
+            float time = Time.unscaledTime;
+            bool tracking = _detector != null && _detector.IsCalibrated && !_detector.IsTrackingLost;
+            float h = tracking ? _detector.HipHeight : 0f;
+            bool handUp = tracking && _detector.IsHandUpNow;
+
+            _hop = Mathf.Max(0f, _hop - dt);
+            _duck = Mathf.Max(0f, _duck - dt);
+            _wobble = Mathf.Max(0f, _wobble - dt);
+            if (_cheer > 0f) _cheer -= dt;
+            float hop = Bell(_hop, HopTime);
+            float duck = Bell(_duck, DuckTime);
+
+            // The machine does what the pilot does, bigger.
+            float lift = Mathf.Clamp(Mathf.Max(0f, h) * JumpScale, 0f, 1.5f);
+            float squat = Mathf.Clamp01(-h / 0.45f);
+            _lift = Mathf.Min(MaxLift, lift + hop * 1.1f);
+            _crouch = Mathf.MoveTowards(_crouch, Mathf.Max(squat, duck) * MaxCrouch, dt * 6f);
+
+            // In flight it floats a little; on the ground it stands still.
+            float drift = _flying ? Mathf.Sin(time * 1.3f) * 0.1f : 0f;
+            float lean = _wobble > 0f ? Mathf.Sin(_wobble * 22f) * 11f * (_wobble / 0.9f) : 0f;
+            transform.localPosition = new Vector3(0f, _lift + drift, 0f);
+            transform.localEulerAngles = new Vector3(0f, 225f, lean + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f));
+            _body.localPosition = new Vector3(0f, -_crouch, 0f);
+
+            // Legs: folding for a squat (the body comes down by as much, so the feet stay where
+            // they are), tucking up under the body for the helped jump, and trailing a little in flight.
+            float fold = _crouch + hop * 0.5f;
+            float knee = Mathf.Acos(Mathf.Clamp(1f - fold / (LegLength * 2f), -1f, 1f)) * Mathf.Rad2Deg;
+            float trail = _flying && fold < 0.05f ? 7f + Mathf.Sin(time * 1.7f) * 2f : 0f;
+            float air = Mathf.Clamp01(_lift / 0.4f);
+            for (int i = 0; i < 2; i++)
+            {
+                Leg leg = _legs[i];
+                float swing = trail * (i == 0 ? 1f : 0.6f);
+                leg.Thigh.localEulerAngles = new Vector3(-knee + swing, 0f, 0f);
+                leg.Shin.localEulerAngles = new Vector3(knee * 2f + swing, 0f, 0f);
+                // The soles stay level in a squat and point down when it leaves the ground.
+                leg.Foot.localEulerAngles = new Vector3(-knee - swing * 2f + 18f * air * (1f - Mathf.Clamp01(fold)), 0f, 0f);
+                float jet = Mathf.Max(air, hop);
+                leg.Jet.gameObject.SetActive(jet > 0.05f);
+                float flick = 0.85f + 0.3f * Mathf.PerlinNoise(time * 21f, i * 3.1f);
+                leg.Jet.localScale = new Vector3(0.75f, (0.3f + 0.9f * jet) * flick, 0.75f);
+            }
+
+            // Arms: hanging, one up for a raised hand, both up to cheer, out a little in the air.
+            bool cheering = _cheer > 0f;
+            _armUp = Mathf.MoveTowards(_armUp, handUp || cheering ? 1f : 0f, dt * 6f);
+            float wave = handUp ? Mathf.Sin(time * 10f) * 8f : 0f;
+            foreach (Arm arm in _arms)
+            {
+                bool raised = arm.Side > 0f || cheering; // the same side as the astronaut's raised hand
+                float rest = 9f + 26f * air + Mathf.Sin(time * 1.1f + arm.Side) * 2f;
+                float up = Mathf.Lerp(rest, 158f + wave, raised ? _armUp : 0f);
+                arm.Upper.localEulerAngles = new Vector3(0f, 0f, arm.Side * up);
+                float bend = Mathf.Lerp(-16f, 0f, raised ? _armUp : 0f);
+                arm.Fore.localEulerAngles = new Vector3(bend, 0f, arm.Side * Mathf.Lerp(-6f, 12f, raised ? _armUp : 0f));
+            }
+
+            // The head looks about a little, and shakes when hit.
+            _head.localEulerAngles = new Vector3(0f, Mathf.Sin(time * 0.7f) * 5f + (_wobble > 0f ? Mathf.Sin(_wobble * 30f) * 14f : 0f), 0f);
+
+            UpdateEngines(time);
+            UpdateCables();
+        }
+
+        void UpdateEngines(float time)
+        {
+            bool lit = _thrust > 0.02f;
+            for (int i = 0; i < _engines.Length; i++)
+            {
+                Engine e = _engines[i];
+                e.Flame.gameObject.SetActive(lit);
+                e.Halo.gameObject.SetActive(lit);
+                if (lit)
+                {
+                    float flicker = 0.9f + 0.2f * Mathf.PerlinNoise(time * 18f, 0.3f + i);
+                    float length = (0.3f + 1.7f * _thrust) * flicker;
+                    float width = 0.85f + 0.28f * _thrust;
+                    e.Flame.localScale = new Vector3(width, length, width);
+                    e.Halo.localScale = new Vector3(width * 1.45f, length * 1.3f, width * 1.45f);
+                }
+                ParticleSystem.EmissionModule emission = e.Exhaust.emission;
+                emission.rateOverTime = lit ? 40f * _thrust : 0f;
+            }
+        }
+
+        // Each cable hangs in a shallow curve between its post and the pilot's hand.
+        void UpdateCables()
+        {
+            if (_cables == null) return;
+            for (int i = 0; i < 2; i++)
+            {
+                if (_cableEnds[i] == null) continue;
+                Vector3 a = _body.TransformPoint(_cableStarts[i]);
+                Vector3 b = _cableEnds[i].position;
+                LineRenderer lr = _cables[i];
+                int n = lr.positionCount;
+                for (int k = 0; k < n; k++)
+                {
+                    float u = k / (float)(n - 1);
+                    Vector3 p = Vector3.Lerp(a, b, u);
+                    p.y -= Mathf.Sin(u * Mathf.PI) * 0.16f;
+                    lr.SetPosition(k, p);
+                }
+            }
+        }
+    }
+}

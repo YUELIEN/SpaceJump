@@ -6,10 +6,10 @@ using UnityEngine;
 namespace SpaceJump.View
 {
     /// <summary>
-    /// The journey: the ship sits on the Earth, lifts off on its two boosters when the level
-    /// starts, flies up past pencilled stars and passing planets, and sets down on the Moon at
-    /// the end. Jumping is what drives it: every jump kicks the engines, and a full energy bar
-    /// doubles the speed.
+    /// The journey: the rocket mecha stands on the Earth, lifts off when the level starts, flies
+    /// up past pencilled stars and passing planets, and sets down on the Moon at the end.
+    /// Jumping is what drives it: every jump kicks the engines, and a full energy bar doubles
+    /// the speed.
     ///
     /// Everything here follows the level clock and the game state. It decides nothing.
     /// </summary>
@@ -27,8 +27,16 @@ namespace SpaceJump.View
             return ScreenRight * x + ScreenUp * y + Away * depth;
         }
 
-        const float WorldRadius = 10f;      // Earth and Moon, when the ship stands on them
-        const float DeckBottom = -0.82f;
+        /// <summary>A point beside the mecha: so far across the screen from it (right is positive), at a height in the world.</summary>
+        public static Vector3 Beside(float across, float height)
+        {
+            return ScreenRight * across + Vector3.up * height;
+        }
+
+        /// <summary>The way across the screen, flat in the world: what a thing flying past the mecha moves along.</summary>
+        public static Vector3 Across => ScreenRight;
+
+        const float WorldRadius = 10f;      // Earth and Moon, when the mecha stands on them
         const float CruiseSpeed = 1.3f;     // screen units per second at normal thrust
         const float SketchDepth = 50f;
         const float PlanetDepth = 30f;
@@ -44,40 +52,32 @@ namespace SpaceJump.View
             public Renderer Twinkle;
         }
 
-        sealed class Booster
-        {
-            public Transform Flame, Halo;
-            public Renderer[] Lights;
-            public ParticleSystem Exhaust;
-            public Vector3 Nozzle;
-        }
-
         GameFlow _flow;
         Transform _paper;
         Vector3 _paperBase;
         Transform _earth, _moon;
         Vector3 _parked;
         readonly List<Drifter> _drifters = new List<Drifter>();
-        readonly List<Booster> _boosters = new List<Booster>();
+        MechaView _mecha;
         CinemachineImpulseSource _shake;
         MaterialPropertyBlock _block;
 
         float _thrust, _kick, _travel;
         bool _launched, _landed;
 
-        public static SpaceView Create(Transform stage, GameFlow flow)
+        public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha)
         {
             var go = new GameObject("Space");
             go.transform.SetParent(stage, false);
             var view = go.AddComponent<SpaceView>();
             view._flow = flow;
+            view._mecha = mecha;
             view._block = new MaterialPropertyBlock();
             view._paper = stage.Find("Paper");
             view._paperBase = view._paper.localPosition;
-            view._parked = new Vector3(0f, DeckBottom - WorldRadius, 0f);
+            view._parked = new Vector3(0f, MechaView.FeetY - WorldRadius, 0f);
             view.BuildSketches();
             view.BuildPlanets();
-            view.BuildBoosters(stage);
             view._shake = FindAnyObjectByType<CinemachineImpulseSource>();
             flow.RunCreated += view.OnRunCreated;
             return view;
@@ -147,7 +147,7 @@ namespace SpaceJump.View
 
         void BuildPlanets()
         {
-            // Planets the ship passes on the way. They start where the home screen can see them.
+            // Planets the mecha passes on the way. They start where the home screen can see them.
             AddPlanet("PlanetSaturn", 1.2f, new Vector3(24f, 0f, -14f), -9.4f, 4.7f, 5f);
             AddPlanet("PlanetSmall", 0.95f, new Vector3(-20f, 40f, 10f), 8.3f, 2.2f, 7f);
             AddPlanet("PlanetSmall", 0.5f, new Vector3(30f, 200f, -25f), -3.2f, 24f, -9f);
@@ -166,92 +166,6 @@ namespace SpaceJump.View
             foreach (Renderer r in t.GetComponentsInChildren<Renderer>())
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _drifters.Add(new Drifter { T = t, X = x, Y = y, Depth = PlanetDepth, Span = 64f, Factor = 1.35f, Spin = spin });
-        }
-
-        // Two boosters bolted to the side corners of the deck (left and right on screen).
-        void BuildBoosters(Transform stage)
-        {
-            foreach (float side in new[] { 1f, -1f })
-            {
-                Vector3 outward = new Vector3(side, 0f, -side).normalized;
-                Vector3 corner = new Vector3(side * StageView.Half, 0f, -side * StageView.Half);
-                Vector3 pos = corner + outward * 0.95f;
-
-                Build.Part(PrimitiveType.Cube, "BoosterArm", stage, "StoneDark", corner + outward * 0.35f + Vector3.up * -0.42f, new Vector3(1.5f, 0.3f, 0.44f), new Vector3(0f, 45f, 0f));
-                Build.Part(PrimitiveType.Cylinder, "BoosterClamp", stage, "Copper", pos + Vector3.up * -0.3f, new Vector3(1.04f, 0.06f, 1.04f));
-                // The porthole is on the model's +z side: turn it to face the camera.
-                Transform rocket = Build.Model("Rocket", stage, pos, 1f, new Vector3(0f, 225f, 0f));
-
-                var booster = new Booster { Nozzle = pos + Vector3.up * -0.74f };
-                // A column of lamps up the body: the energy the jumps have stored.
-                booster.Lights = new Renderer[5];
-                for (int i = 0; i < 5; i++)
-                {
-                    const float turn = -40f;
-                    Vector3 dir = Quaternion.Euler(0f, turn, 0f) * Vector3.forward;
-                    Transform lamp = Build.Part(PrimitiveType.Cube, "Lamp" + i, rocket, "StoneDark", dir * 0.468f + Vector3.up * (0.37f + i * 0.105f), new Vector3(0.13f, 0.07f, 0.05f), new Vector3(0f, turn, 0f));
-                    booster.Lights[i] = lamp.GetComponent<Renderer>();
-                }
-
-                booster.Flame = Build.Model("Flame", stage, booster.Nozzle);
-                booster.Halo = Build.Model("Flame", stage, booster.Nozzle);
-                Renderer halo = booster.Halo.GetComponentInChildren<Renderer>();
-                halo.sharedMaterial = Mats.Get("GlowFx");
-                Build.SetColor(halo, Palette.WithAlpha(Palette.Copper, 0.4f));
-                foreach (Transform flame in new[] { booster.Flame, booster.Halo })
-                {
-                    Renderer r = flame.GetComponentInChildren<Renderer>();
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    r.receiveShadows = false;
-                }
-                booster.Exhaust = MakeExhaust(stage, booster.Nozzle);
-                _boosters.Add(booster);
-            }
-        }
-
-        static ParticleSystem MakeExhaust(Transform stage, Vector3 nozzle)
-        {
-            var go = new GameObject("Exhaust");
-            go.transform.SetParent(stage, false);
-            go.transform.localPosition = nozzle;
-            go.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
-            var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-
-            ParticleSystem.MainModule main = ps.main;
-            main.loop = true;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
-            main.startColor = Color.white;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 200;
-
-            ParticleSystem.EmissionModule emission = ps.emission;
-            emission.rateOverTime = 0f;
-
-            ParticleSystem.ShapeModule shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 9f;
-            shape.radius = 0.16f;
-
-            ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
-            col.enabled = true;
-            var gradient = new Gradient();
-            gradient.SetKeys(
-                new[] { new GradientColorKey(Palette.Glow, 0f), new GradientColorKey(Palette.Copper, 0.6f), new GradientColorKey(Palette.CopperDark, 1f) },
-                new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0.5f, 0.6f), new GradientAlphaKey(0f, 1f) });
-            col.color = gradient;
-
-            ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
-            sol.enabled = true;
-            sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.2f));
-
-            var renderer = go.GetComponent<ParticleSystemRenderer>();
-            renderer.sharedMaterial = Mats.Get("ParticleFx");
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            ps.Play();
-            return ps;
         }
 
         // ── Every frame ──────────────────────────────────────────────────
@@ -288,19 +202,19 @@ namespace SpaceJump.View
             if (flying && !_launched && t < 1f)
             {
                 _launched = true;
-                foreach (Booster b in _boosters) Build.Burst(b.Nozzle + Vector3.down * 0.2f, Palette.Glow, 40, 5f, 0.2f);
+                Build.Burst(_mecha.Feet, Palette.Glow, 70, 6f, 0.26f);
                 if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.22f);
             }
             if (flying && !_landed && t > total - Touchdown)
             {
                 _landed = true;
-                foreach (Booster b in _boosters) Build.Burst(b.Nozzle + Vector3.down * 0.1f, Palette.MoonRock, 36, 3f, 0.22f);
+                Build.Burst(_mecha.Feet, Palette.MoonRock, 60, 4f, 0.26f);
                 if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.16f);
             }
 
             UpdateSky(dt);
             UpdateWorlds(state, flying, arrived, t, total);
-            UpdateBoosters(state, boosting);
+            UpdateEngines(state, flying, boosting);
         }
 
         void UpdateSky(float dt)
@@ -325,7 +239,7 @@ namespace SpaceJump.View
             _paper.localPosition = _paperBase - new Vector3(along, 0f, along);
         }
 
-        // The Earth falls away at the start; the Moon grows from a dot and comes up under the ship at the end.
+        // The Earth falls away at the start; the Moon grows from a dot and comes up under the mecha at the end.
         void UpdateWorlds(FlowState state, bool flying, bool arrived, float t, float total)
         {
             float fall = 0.5f * 0.3f * t * t;
@@ -352,34 +266,20 @@ namespace SpaceJump.View
             _moon.localScale = Vector3.one * WorldRadius * Mathf.Lerp(scale, 1f, descent);
         }
 
-        void UpdateBoosters(FlowState state, bool boosting)
+        // The engines burn with the thrust, and the lamps on the cockpit sill show the stored energy.
+        void UpdateEngines(FlowState state, bool flying, bool boosting)
         {
-            float flicker = 0.9f + 0.2f * Mathf.PerlinNoise(Time.time * 18f, 0.3f);
-            bool lit = _thrust > 0.02f;
             int lamps = 0;
-            if (_flow.Score != null && (state == FlowState.Playing || state == FlowState.Paused))
+            if (_flow.Score != null && flying)
             {
                 lamps = boosting
                     ? (Mathf.Repeat(Time.time * 5f, 1f) < 0.6f ? 5 : 0)
                     : Mathf.CeilToInt(5f * _flow.Score.Energy / Mathf.Max(1, _flow.Score.EnergyMax));
             }
-
-            foreach (Booster b in _boosters)
-            {
-                b.Flame.gameObject.SetActive(lit);
-                b.Halo.gameObject.SetActive(lit);
-                if (lit)
-                {
-                    float length = (0.25f + 1.5f * _thrust) * flicker;
-                    float width = 0.85f + 0.28f * _thrust;
-                    b.Flame.localScale = new Vector3(width, length, width);
-                    b.Halo.localScale = new Vector3(width * 1.45f, length * 1.3f, width * 1.45f);
-                }
-                ParticleSystem.EmissionModule emission = b.Exhaust.emission;
-                emission.rateOverTime = lit ? 45f * _thrust : 0f;
-                for (int i = 0; i < b.Lights.Length; i++)
-                    b.Lights[i].sharedMaterial = Mats.Get(i < lamps ? "Glow" : "StoneDark");
-            }
+            // It only floats once it has left the ground, and stands again when it is down.
+            float t = (float)_flow.LevelTime;
+            bool floating = flying && t > 1f && t < _flow.Level.duration - Touchdown;
+            _mecha.SetEngines(_thrust, lamps, floating);
         }
     }
 }

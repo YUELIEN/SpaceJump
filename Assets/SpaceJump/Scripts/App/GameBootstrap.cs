@@ -10,8 +10,8 @@ using UnityEngine;
 namespace SpaceJump
 {
     /// <summary>
-    /// The scene's entry point: it creates the run-state owner, the stage, the astronaut,
-    /// the screens and the audio, and connects them. The scene itself only holds the camera,
+    /// The scene's entry point: it creates the run-state owner, the mecha with the astronaut in
+    /// its cockpit, the screens and the audio, and connects them. The scene itself only holds the camera,
     /// the light and the post-processing volume.
     /// </summary>
     public sealed class GameBootstrap : MonoBehaviour
@@ -19,13 +19,16 @@ namespace SpaceJump
         public GameFlow Flow { get; private set; }
         public KeyboardPoseSource Keyboard { get; private set; }
         public AstronautView Astronaut { get; private set; }
+        public MechaView Mecha { get; private set; }
         public bool UsingCamera { get; private set; }
         public bool CameraAvailable => WebCamTexture.devices.Length > 0;
 
         MediaPipePoseSource _camera;
+        const float PilotSize = 1.3f;
 
         CinemachineImpulseSource _shake;
         CinemachineCamera _homeCam;
+        CinemachineCamera _closeCam;
         bool _closeUp;
 
         void Awake()
@@ -45,10 +48,16 @@ namespace SpaceJump
             Flow.Init(Keyboard, motionConfig, level, rules, audioDirector);
 
             Transform stage = StageView.BuildStage(null);
-            Astronaut = AstronautView.Create(stage, Flow.Detector,
+            Mecha = MechaView.Create(stage, Flow.Detector);
+            // The pilot stands on the motion pad in the cockpit, facing the same way as the machine.
+            Astronaut = AstronautView.Create(Mecha.Cockpit, Flow.Detector,
                 Data.Rewards.Color(Flow.Save.profile.astronaut_color).Material, Flow.Save.profile.accessory);
-            SpaceView.Create(stage, Flow);
-            EventDirector.Create(stage, Flow, Astronaut);
+            Astronaut.transform.localEulerAngles = Vector3.zero;
+            Astronaut.transform.localScale = Vector3.one * PilotSize;
+            Astronaut.JumpGain = 0.4f; // the machine does most of the rising; the cockpit has a ceiling
+            Mecha.Harness(Astronaut.HandL, Astronaut.HandR);
+            SpaceView.Create(stage, Flow, Mecha);
+            EventDirector.Create(stage, Flow, Astronaut, Mecha);
             UsingCamera = false;
             if (!Flow.Save.settings.use_keyboard && CameraAvailable) SwitchSource(true);
             Hud.Create(Flow, this);
@@ -56,6 +65,7 @@ namespace SpaceJump
             _shake = FindAnyObjectByType<CinemachineImpulseSource>();
             GameObject homeCam = GameObject.Find("HomeCam");
             if (homeCam != null) _homeCam = homeCam.GetComponent<CinemachineCamera>();
+            MakeCloseCam();
             Flow.Detector.MotionDetected += OnMotion;
             Flow.StateChanged += OnStateChanged;
             OnStateChanged(Flow.State);
@@ -104,6 +114,24 @@ namespace SpaceJump
         void OnStateChanged(FlowState state)
         {
             if (_homeCam != null) _homeCam.Priority = state == FlowState.Home && !_closeUp ? 20 : 0;
+            if (_closeCam != null) _closeCam.Priority = state == FlowState.Home && _closeUp ? 30 : 0;
+        }
+
+        // A third view, in through the cut-away wall to the pilot: for choosing the costume.
+        void MakeCloseCam()
+        {
+            GameObject playCam = GameObject.Find("IsoCam");
+            if (playCam == null) return;
+            GameObject go = Instantiate(playCam);
+            go.name = "CloseCam";
+            _closeCam = go.GetComponent<CinemachineCamera>();
+            LensSettings lens = _closeCam.Lens;
+            lens.OrthographicSize = 2.5f;
+            _closeCam.Lens = lens;
+            _closeCam.Priority = 0;
+            // Aimed below the pilot, so the pilot shows above the chooser along the bottom of the screen.
+            Vector3 target = Astronaut.transform.position + Vector3.up * 1.15f - go.transform.up * 0.9f;
+            go.transform.position = target - go.transform.forward * 30f;
         }
 
         // A very small camera nudge on landing: enough to feel the ground, gentle enough for children.

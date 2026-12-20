@@ -13,6 +13,13 @@ namespace SpaceJump.View
         const float JumpScale = 2.2f;     // world units per torso length of hip rise
         const float MaxJump = 1.5f;
 
+        /// <summary>How much of the jump shows on the astronaut itself. Inside the cockpit the machine does most of the rising.</summary>
+        public float JumpGain = 1f;
+
+        /// <summary>The gloves, for the harness cables.</summary>
+        public Transform HandL => _armL.Find("Glove");
+        public Transform HandR => _armR.Find("Glove");
+
         MotionDetector _detector;
         Transform _body;      // everything above the feet; squashes for squats and landings
         Transform _armL, _armR;
@@ -29,7 +36,7 @@ namespace SpaceJump.View
         float _jumpRate;      // recent jumps per second, drives the rope of light
         float _cheer;
 
-        public Vector3 HeadPosition => transform.position + Vector3.up * 1.25f + _body.localPosition;
+        public Vector3 HeadPosition => transform.TransformPoint(Vector3.up * 1.25f + _body.localPosition);
 
         /// <summary>Change the suit's trim colour and the accessory ("", "antenna", "cape", "star_pack").</summary>
         public void ApplyCostume(string trimMaterial, string accessory)
@@ -161,7 +168,7 @@ namespace SpaceJump.View
             bool handUp = tracking && _detector.IsHandUpNow;
 
             // Height and squat come straight from the player's hips.
-            float lift = Mathf.Clamp(Mathf.Max(0f, h) * JumpScale, 0f, MaxJump);
+            float lift = Mathf.Clamp(Mathf.Max(0f, h) * JumpScale, 0f, MaxJump) * JumpGain;
             float squat = Mathf.Clamp01(-h / 0.45f);
 
             // Landing squash: a critically damped spring back to rest.
@@ -194,9 +201,9 @@ namespace SpaceJump.View
             float speed = 90f + 260f * _jumpRate;
             _orbAngle += speed * dt;
             float rad = _orbAngle * Mathf.Deg2Rad;
-            _orb.localPosition = new Vector3(Mathf.Cos(rad) * 0.82f, 0.62f + lift * 0.6f + Mathf.Sin(rad * 2f) * 0.25f, Mathf.Sin(rad) * 0.82f);
+            _orb.localPosition = new Vector3(Mathf.Cos(rad) * 0.7f, 0.62f + lift * 0.6f + Mathf.Sin(rad * 2f) * 0.2f, Mathf.Sin(rad) * 0.7f);
             float glow = Mathf.Clamp01(0.25f + _jumpRate * 0.35f);
-            _trail.time = 0.25f + 0.35f * glow;
+            _trail.time = 0.12f + 0.16f * glow;
             _trail.startWidth = 0.06f + 0.1f * glow;
             _orb.localScale = Vector3.one * (0.08f + 0.08f * glow);
         }

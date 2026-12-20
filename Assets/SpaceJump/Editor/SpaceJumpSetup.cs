@@ -276,7 +276,7 @@ namespace SpaceJump.EditorTools
 
             // Fixed isometric view: 45 degrees around, 35.264 degrees down, no perspective.
             Quaternion isoRotation = Quaternion.Euler(35.264f, 45f, 0f);
-            Vector3 lookAt = new Vector3(0f, 0.75f, 0f);
+            Vector3 lookAt = new Vector3(0f, 1.3f, 0f);
             Vector3 camPos = lookAt - isoRotation * Vector3.forward * 30f;
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -301,7 +301,7 @@ namespace SpaceJump.EditorTools
             CinemachineCamera playCam = MakeIsoCam("IsoCam", camPos, isoRotation, PlaySize, 10);
             var listener = playCam.gameObject.AddComponent<CinemachineImpulseListener>();
             listener.Gain = 1f;
-            MakeIsoCam("HomeCam", camPos - isoRotation * Vector3.up * 0.5f, isoRotation, HomeSize, 20);
+            MakeIsoCam("HomeCam", camPos, isoRotation, HomeSize, 20);
 
             var shakeGo = new GameObject("LandingShake");
             var impulse = shakeGo.AddComponent<CinemachineImpulseSource>();
@@ -346,7 +346,7 @@ namespace SpaceJump.EditorTools
         const float PlaySize = 5.2f;
         // Far enough to take in the planets and the paper behind them.
         const float FarClip = 170f;
-        const float HomeSize = 6.8f;
+        const float HomeSize = 7.4f;
 
         static CinemachineCamera MakeIsoCam(string name, Vector3 position, Quaternion rotation, float size, int priority)
         {

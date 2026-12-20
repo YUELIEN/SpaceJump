@@ -141,7 +141,7 @@ namespace SpaceJump.UI
             _bigText = UiKit.Label("BigText", transform, "", 300f, Palette.Copper);
             UiKit.Place(_bigText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(1600f, 400f));
             _bigText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            _bigText.rectTransform.anchoredPosition = new Vector2(0f, 190f);
+            _bigText.rectTransform.anchoredPosition = new Vector2(0f, 360f);
             _bigText.outlineWidth = 0.22f;
             _bigText.outlineColor = Palette.Paper;
             _bigText.gameObject.SetActive(false);
@@ -166,13 +166,13 @@ namespace SpaceJump.UI
             _home = Panel("Home");
             // A soft paper band behind the title so it reads over the stage.
             Image band = UiKit.Box("Band", _home.transform, Palette.WithAlpha(Palette.Paper, 0.82f));
-            UiKit.Place(band.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(1100f, 250f));
+            UiKit.Place(band.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(960f, 200f));
 
-            TextMeshProUGUI title = UiKit.Label("Title", _home.transform, "太空跳跳隊", 150f, Palette.Copper);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -85f), new Vector2(1100f, 170f));
+            TextMeshProUGUI title = UiKit.Label("Title", _home.transform, "太空跳跳隊", 118f, Palette.Copper);
+            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -48f), new Vector2(960f, 136f));
             title.characterSpacing = 10f;
-            TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，去月球探險", 42f, Palette.StoneDark);
-            UiKit.Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -250f), new Vector2(1100f, 56f));
+            TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，開火箭機甲去月球", 36f, Palette.StoneDark);
+            UiKit.Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -180f), new Vector2(960f, 50f));
 
             string[] labels = { "換裝", "圖鑑", "設定" };
             Menus.Screen[] screens = { Menus.Screen.Costume, Menus.Screen.Collection, Menus.Screen.Settings };
@@ -273,7 +273,8 @@ namespace SpaceJump.UI
         {
             _tutorial = Panel("Tutorial");
             TextMeshProUGUI title = UiKit.Label("Title", _tutorial.transform, "先練習三個動作", 44f, Palette.StoneDark);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -226f), new Vector2(900f, 60f));
+            // Under the energy bar at the left: the mecha stands in the middle of the screen.
+            UiKit.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(45f, -176f), new Vector2(430f, 60f));
             Button skip = UiKit.TextButton("Skip", _tutorial.transform, "跳過練習", () => _flow.SkipTutorial(), false);
             UiKit.Place((RectTransform)skip.transform, new Vector2(1f, 0f), new Vector2(-50f, 50f), new Vector2(240f, 70f));
             skip.GetComponentInChildren<TextMeshProUGUI>().fontSize = 32f;
@@ -461,7 +462,7 @@ namespace SpaceJump.UI
             _runner.EventStarted += OnEventStarted;
             _runner.EventResolved += OnEventResolved;
             _runner.JumpCounted += _ => _jumpPunch = 1f;
-            _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 150f, 1.1f);
+            _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f);
             _shownCombo = 0;
         }
 
@@ -489,8 +490,8 @@ namespace SpaceJump.UI
 
         void OnCountdownTick(int number)
         {
-            if (number > 0) Pop(number.ToString(), Palette.Copper, 320f, 0.9f);
-            else Pop("出發！", Palette.Copper, 220f, 0.8f);
+            if (number > 0) Pop(number.ToString(), Palette.Copper, 240f, 0.9f);
+            else Pop("出發！", Palette.Copper, 170f, 0.8f);
         }
 
         void OnEventStarted(ActiveEvent e)
@@ -527,12 +528,12 @@ namespace SpaceJump.UI
                 string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪變成星星了！"
                     : e.Type == LevelEventType.Alien ? "救到朋友了！"
                     : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : "漂亮！";
-                Pop(word + "\n<size=55%>+" + e.PointsGained + "</size>", Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 120f : 140f, 0.9f);
+                Pop(word + "　<size=70%>+" + e.PointsGained + "</size>", Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 84f : 100f, 0.9f);
             }
             else
             {
                 string word = e.Type == LevelEventType.BlackHoleMonster ? "黑洞怪睡著飄走了" : "沒關係，再試一次";
-                Pop(word, Palette.StoneDark, 90f, 0.9f);
+                Pop(word, Palette.StoneDark, 76f, 0.9f);
             }
         }
 
