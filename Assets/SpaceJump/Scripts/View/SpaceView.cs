@@ -221,6 +221,10 @@ namespace SpaceJump.View
                     Scenery.Recolour(moon, ("MoonRock", sand), ("MoonDark", Color.Lerp(Palette.MoonDark, Palette.LemonDark, 0.5f)));
                     return moon;
                 }
+                case LevelDefinition.EndlessId:
+                    // The endless trip ends where it began, when the battery is flat.
+                    _dust = Palette.EarthLand;
+                    return Build.Model("PlanetEarth", transform, _parked, WorldRadius, new Vector3(-28f, 140f, 12f));
                 case "blackhole":
                     // Out of the far side of the black hole, and home: the same ground it left from.
                     _dust = Palette.EarthLand;

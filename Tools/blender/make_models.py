@@ -784,7 +784,7 @@ if CARD_DIR:
     for o in mecha:
         o.hide_render = True
     by_name = {o.name: o for o in models}
-    # The black hole's card is not made here: it is drawn by Tools/make_hole_card.py.
+    # The black hole's card is not made here: it is drawn by Tools/make_cards.py.
     by_name["PlanetSaturn"].rotation_euler = (math.radians(-12), math.radians(18), 0)
     bpy.context.view_layer.update()
     preview([by_name["PlanetMoon"], by_name["PlanetSmall"], by_name["PlanetSaturn"], by_name["PlanetEarth"]],

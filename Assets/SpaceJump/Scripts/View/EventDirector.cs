@@ -75,8 +75,8 @@ namespace SpaceJump.View
                 case LevelEventType.Meteor: actor = MeteorActor.Create(_stage, e, _mecha, MeteorSides[_meteors++ % MeteorSides.Length]); break;
                 case LevelEventType.Satellite: actor = SatelliteActor.Create(_stage, e); break;
                 // Each place has its own friends and its own monster.
-                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha, Rewards.AlienOf(_flow.Level.levelId, e.Ordinal)); break;
-                case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e, Rewards.MonsterOf(_flow.Level.levelId, e.Ordinal)); break;
+                case LevelEventType.Alien: actor = AlienActor.Create(_stage, e, _mecha, Rewards.AlienOf(e.Theme, e.Ordinal)); break;
+                case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e, Rewards.MonsterOf(e.Theme, e.Ordinal)); break;
                 case LevelEventType.Sandstorm: actor = SandstormActor.Create(_stage, e); break;
                 case LevelEventType.RingDive: actor = RingDiveActor.Create(_stage, e); break;
                 case LevelEventType.Combo: actor = ComboActor.Create(_stage, e); break;

@@ -1,8 +1,10 @@
-# Draws the black hole's card (Resources/Sky/CardBlackHole.png) the way the game draws the black
-# hole itself (Scripts/View/BlackHole.cs): a black ball, a disc of fire seen nearly edge on, and
-# the arch of its far side standing over the top, with a smaller one under it.
+# Draws the two cards that are not pictures of a model (Resources/Sky):
+#   CardBlackHole.png  the black hole the way the game draws it (Scripts/View/BlackHole.cs): a black
+#                      ball, a disc of fire seen nearly edge on, and the arch of its far side standing
+#                      over the top, with a smaller one under it
+#   CardEndless.png    the endless trip: a path that never ends, with a few of the places on it
 #
-#   python make_hole_card.py <output dir>
+#   python make_cards.py <output dir>
 
 import math
 import os
@@ -95,3 +97,65 @@ disc(front=True)
 img = img.rotate(3, resample=Image.BICUBIC).resize((SIZE, SIZE), Image.LANCZOS)
 img.save(os.path.join(OUT, "CardBlackHole.png"))
 print("CardBlackHole.png", img.size)
+
+
+# ── The endless trip ──────────────────────────────────────────────────
+PENCIL, COPPER = (58, 61, 66), (201, 116, 58)
+LEMON, ROSE, LILAC, MINT = (247, 220, 122), (246, 163, 182), (201, 178, 242), (143, 224, 196)
+
+img = Image.new("RGBA", (SIZE * SS, SIZE * SS), (0, 0, 0, 0))
+draw = ImageDraw.Draw(img)
+A = 205.0   # half the width of the figure of eight
+
+
+def eight(t):
+    """A point on the figure of eight (a lemniscate), t once round from 0 to 1."""
+    a = 2 * math.pi * t
+    d = 1 + math.sin(a) ** 2
+    return (CX + A * math.cos(a) / d * SS, CY - A * 1.55 * math.sin(a) * math.cos(a) / d * SS)
+
+
+steps = 400
+for i in range(steps):
+    # The path is drawn in dashes, like a course plotted on a chart, and goes under itself at the crossing.
+    if i % 10 >= 7:
+        continue
+    a, b = eight(i / steps), eight((i + 1) / steps)
+    w = int(9 * SS)
+    draw.line([a, b], fill=COPPER + (255,), width=w)
+    draw.ellipse([b[0] - w / 2, b[1] - w / 2, b[0] + w / 2, b[1] + w / 2], fill=COPPER + (255,))
+
+
+def ball(t, radius, colour, ring=None):
+    x, y = eight(t)
+    r = radius * SS
+    draw.ellipse([x - r - 4 * SS, y - r - 4 * SS, x + r + 4 * SS, y + r + 4 * SS], fill=PENCIL + (255,))
+    draw.ellipse([x - r, y - r, x + r, y + r], fill=colour + (255,))
+    draw.ellipse([x - r * 0.55, y - r * 0.6, x - r * 0.05, y - r * 0.1], fill=mix(colour, (255, 255, 255), 0.55) + (255,))
+    if ring:
+        draw.line([(x - r * 1.7, y + r * 0.35), (x + r * 1.7, y - r * 0.35)], fill=ring + (255,), width=int(7 * SS))
+
+
+ball(0.02, 40, MINT)
+ball(0.15, 26, ROSE)
+ball(0.52, 34, LILAC, ring=LEMON)
+ball(0.64, 22, LEMON)
+
+
+def star(x, y, r, colour):
+    pts = []
+    for k in range(8):
+        a = math.pi / 4 * k - math.pi / 2
+        rr = r if k % 2 == 0 else r * 0.38
+        pts.append((CX + (x + rr * math.cos(a)) * SS, CY + (y + rr * math.sin(a)) * SS))
+    draw.polygon(pts, fill=colour + (255,))
+
+
+star(0, -150, 22, COPPER)
+star(-150, 150, 14, PENCIL)
+star(160, 160, 12, PENCIL)
+star(0, 165, 10, COPPER)
+
+img = img.resize((SIZE, SIZE), Image.LANCZOS)
+img.save(os.path.join(OUT, "CardEndless.png"))
+print("CardEndless.png", img.size)

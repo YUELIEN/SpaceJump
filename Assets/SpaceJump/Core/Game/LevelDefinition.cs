@@ -30,12 +30,15 @@ namespace SpaceJump.Game
         public LevelEventType type;
         [Tooltip("For a monster: how many jumps it takes (0 uses the rules' number). For a combo: its moves as digits, 1 jump, 2 squat, 3 hand (0 is 123).")]
         public int amount;
+        [Tooltip("The place whose monster and friends come with this event. Empty for the level's own.")]
+        public string theme;
 
         public LevelEventDef(float time, LevelEventType type, int amount = 0)
         {
             this.time = time;
             this.type = type;
             this.amount = amount;
+            theme = null;
         }
     }
 
@@ -71,11 +74,26 @@ namespace SpaceJump.Game
         public float restAt = -1f;
         public float restSeconds = 10f;
         public List<LevelEventDef> events = new List<LevelEventDef>();
+        [Tooltip("The endless trip: no timeline of its own. Waves are made as it goes (EndlessWaves).")]
+        public bool endless;
+        /// <summary>More breathers, by their start times: the endless trip adds one after every wave.</summary>
+        [NonSerialized] public readonly List<float> rests = new List<float>();
 
-        /// <summary>True during the breather: nothing comes, and nobody has to jump.</summary>
+        /// <summary>True during a breather: nothing comes, and nobody has to jump.</summary>
         public bool IsResting(double levelTime)
         {
-            return restAt >= 0f && levelTime >= restAt && levelTime < restAt + restSeconds;
+            return RestLeft(levelTime) > 0.0;
+        }
+
+        /// <summary>Seconds of the breather still to go, or 0 outside one.</summary>
+        public double RestLeft(double levelTime)
+        {
+            if (restAt >= 0f && levelTime >= restAt && levelTime < restAt + restSeconds) return restAt + restSeconds - levelTime;
+            for (int i = rests.Count - 1; i >= 0; i--)
+            {
+                if (levelTime >= rests[i]) return Math.Max(0.0, rests[i] + restSeconds - levelTime);
+            }
+            return 0.0;
         }
 
         /// <summary>The moves of a combo written as digits (123: jump, squat, hand).</summary>
@@ -110,8 +128,16 @@ namespace SpaceJump.Game
             new LevelInfo("blackhole", "黑洞", "CardBlackHole", "穿過黑洞回家！", "回到地球！"),
         };
 
+        /// <summary>
+        /// The endless trip. It is not one of the places in the catalogue: it opens when all of
+        /// them have been visited, and has no end to reach.
+        /// </summary>
+        public const string EndlessId = "endless";
+        public static readonly LevelInfo Endless = new LevelInfo(EndlessId, "無盡宇宙", "CardEndless", "電用完了，回家充電！", "回到地球！");
+
         public static LevelInfo InfoOf(string id)
         {
+            if (id == EndlessId) return Endless;
             foreach (LevelInfo info in Catalogue) if (info.Id == id) return info;
             return Catalogue[0];
         }
@@ -126,6 +152,11 @@ namespace SpaceJump.Game
         /// <summary>The first level is always open; each of the others once the one before it has been finished.</summary>
         public static bool IsOpen(string id, Func<string, bool> completed)
         {
+            if (id == EndlessId)
+            {
+                foreach (LevelInfo info in Catalogue) if (!completed(info.Id)) return false;
+                return true;
+            }
             for (int i = 0; i < Catalogue.Length; i++)
                 if (Catalogue[i].Id == id) return i == 0 || completed(Catalogue[i - 1].Id);
             return false;
@@ -139,6 +170,7 @@ namespace SpaceJump.Game
                 case "mars": return CreateMars();
                 case "saturn": return CreateSaturn();
                 case "blackhole": return CreateBlackHole();
+                case EndlessId: return CreateEndless();
                 default: return CreateMoon();
             }
         }
@@ -161,6 +193,15 @@ namespace SpaceJump.Game
             level.duration = duration;
             level.restAt = restAt;
             level.events = new List<LevelEventDef>(events);
+            return level;
+        }
+
+        /// <summary>The endless trip: a steady 120 beats a minute, no timeline and no end.</summary>
+        public static LevelDefinition CreateEndless()
+        {
+            LevelDefinition level = Make(EndlessId, 120f, 1e9f, -1f);
+            level.restSeconds = EndlessWaves.RestSeconds;
+            level.endless = true;
             return level;
         }
 

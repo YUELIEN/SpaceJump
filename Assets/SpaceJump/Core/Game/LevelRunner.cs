@@ -18,6 +18,8 @@ namespace SpaceJump.Game
         public LevelEventType Type;
         /// <summary>How many events of the same type came before this one in the level.</summary>
         public int Ordinal;
+        /// <summary>The place whose monster or friend this is: the level's own, or the wave's on the endless trip.</summary>
+        public string Theme;
         /// <summary>Level time when the event appears.</summary>
         public double StartTime;
         /// <summary>The player's action only counts between WindowStart and WindowEnd.</summary>
@@ -65,6 +67,11 @@ namespace SpaceJump.Game
         double _time;
         bool _started;
 
+        // The endless trip
+        readonly Random _random;
+        readonly List<EndlessWave> _waves = new List<EndlessWave>();
+        int _wavesBegun;
+
         public event Action<ActiveEvent> EventStarted;
         public event Action<ActiveEvent> EventResolved;
         /// <summary>A beat was hit: the event and the beat index.</summary>
@@ -77,6 +84,10 @@ namespace SpaceJump.Game
         /// <summary>A counted jump and the points it gave.</summary>
         public event Action<int> JumpCounted;
         public event Action Finished;
+        /// <summary>The endless trip: a wave begins (1 for the first).</summary>
+        public event Action<int> WaveStarted;
+        /// <summary>The endless trip: a cell of the battery was lost (true) or given back.</summary>
+        public event Action<bool> LivesChanged;
 
         public IReadOnlyList<ActiveEvent> Active => _active;
         public double Time => _time;
@@ -84,12 +95,23 @@ namespace SpaceJump.Game
         public double BeatInterval => _level.BeatInterval;
         public bool IsFinished { get; private set; }
         /// <summary>True once every event on the timeline has come and gone (never, for a level with none).</summary>
-        public bool AllEventsDone => _timeline.Count > 0 && _next >= _timeline.Count && _active.Count == 0;
+        public bool AllEventsDone => _timeline.Count > 0 && _next >= _timeline.Count && _active.Count == 0 && (!Endless || IsOver);
+
+        public bool Endless => _level.endless;
+        /// <summary>The endless trip: cells of the battery left. A missed event costs one.</summary>
+        public int Lives { get; private set; }
+        public int LivesMax => _rules.endlessLives;
+        /// <summary>The endless trip: the battery is flat, and nothing more comes.</summary>
+        public bool IsOver { get; private set; }
+        /// <summary>The endless trip: the wave being played, 1 for the first; 0 before it.</summary>
+        public int Wave => _wavesBegun;
+        /// <summary>The endless trip: waves played through to their breather.</summary>
+        public int WavesCleared { get; private set; }
         /// <summary>The level time at which the latest event was resolved.</summary>
         public double LastResolveTime { get; private set; }
         public ScoreKeeper Score => _score;
 
-        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, IMotionState motion)
+        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, IMotionState motion, int seed = 0)
         {
             _level = level ?? throw new ArgumentNullException(nameof(level));
             _rules = rules ?? throw new ArgumentNullException(nameof(rules));
@@ -98,6 +120,53 @@ namespace SpaceJump.Game
             _timeline = new List<LevelEventDef>(level.events);
             _timeline.Sort((a, b) => a.time.CompareTo(b.time));
             _score.EventsTotal = _timeline.Count;
+            _random = new Random(seed);
+            if (level.endless)
+            {
+                Lives = rules.endlessLives;
+                level.rests.Clear();
+            }
+        }
+
+        // The endless trip: keep the timeline a little ahead of the clock, and follow the waves.
+        void TickWaves(double levelTime)
+        {
+            if (IsOver) return;
+            while (_waves.Count == 0 || _waves[_waves.Count - 1].End <= levelTime + 3.0)
+            {
+                float start = _waves.Count == 0 ? EndlessWaves.FirstStart : _waves[_waves.Count - 1].End;
+                EndlessWave wave = EndlessWaves.Build(_waves.Count, start, _level.bpm, _rules, _random);
+                _waves.Add(wave);
+                _timeline.AddRange(wave.Events);
+                _level.rests.Add(wave.RestAt);
+            }
+            while (WavesCleared < _waves.Count && _waves[WavesCleared].RestAt <= levelTime)
+            {
+                WavesCleared++;
+                if (Lives < LivesMax)
+                {
+                    Lives++;
+                    LivesChanged?.Invoke(false);
+                }
+            }
+            while (_wavesBegun < _waves.Count && _waves[_wavesBegun].Start <= levelTime)
+            {
+                _wavesBegun++;
+                WaveStarted?.Invoke(_wavesBegun);
+            }
+        }
+
+        // The endless trip: a miss costs a cell, and the last cell ends the trip. What had not
+        // come yet never does.
+        void LoseLife()
+        {
+            if (IsOver) return;
+            Lives--;
+            LivesChanged?.Invoke(true);
+            if (Lives > 0) return;
+            IsOver = true;
+            _timeline.RemoveRange(_next, _timeline.Count - _next);
+            _level.rests.RemoveAll(r => r > _time);
         }
 
         /// <summary>Advance to the given level time (seconds since the countdown ended).</summary>
@@ -108,6 +177,7 @@ namespace SpaceJump.Game
             _started = true;
             _time = levelTime;
             _score.Tick((float)dt);
+            if (Endless) TickWaves(levelTime);
 
             while (_next < _timeline.Count && _timeline[_next].time <= levelTime)
             {
@@ -216,10 +286,13 @@ namespace SpaceJump.Game
 
         void Spawn(LevelEventDef def, int index)
         {
-            var e = new ActiveEvent { Index = index, Type = def.type, StartTime = def.time };
+            var e = new ActiveEvent { Index = index, Type = def.type, StartTime = def.time, Theme = string.IsNullOrEmpty(def.theme) ? _level.levelId : def.theme };
+            if (Endless) _score.EventsTotal = index + 1;   // of those that have come
             _seen.TryGetValue(def.type, out int before);
             e.Ordinal = before;
             _seen[def.type] = before + 1;
+            // On the endless trip a place's monsters come in turn each time its wave comes round.
+            if (Endless && def.type == LevelEventType.BlackHoleMonster) e.Ordinal = Math.Max(0, _wavesBegun - 1) / EndlessWaves.Themes.Length;
             switch (def.type)
             {
                 case LevelEventType.Sandstorm:
@@ -339,6 +412,7 @@ namespace SpaceJump.Game
             else _score.OnEventFail();
             _active.Remove(e);
             LastResolveTime = _time;
+            if (!success && Endless) LoseLife();
             EventResolved?.Invoke(e);
         }
 

@@ -77,5 +77,17 @@ namespace SpaceJump.Game
         public float star3Rate = 0.8f;
         public int star3Jumps = 80;
         public int badgeMinStars = 2;
+
+        // The endless trip. A missed event costs a cell of the battery; a wave cleared gives one
+        // back; with none left the mecha goes home. Each wave leaves a little less time between
+        // things, down to a floor, and its monster takes a few more jumps, up to a ceiling that is
+        // still inside what a child skips in twenty seconds.
+        public int endlessLives = 3;
+        public float endlessGap = 3f;
+        public float endlessGapStep = 0.25f;
+        public float endlessGapMin = 1.5f;
+        public int endlessMonsterBase = 26;
+        public int endlessMonsterStep = 2;
+        public int endlessMonsterMax = 36;
     }
 }

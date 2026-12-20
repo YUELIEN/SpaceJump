@@ -29,6 +29,8 @@ namespace SpaceJump.Data
         public int best_stars;
         public int best_score;
         public int best_combo;
+        /// <summary>The endless trip: the most waves cleared in one go.</summary>
+        public int best_waves;
     }
 
     [Serializable]

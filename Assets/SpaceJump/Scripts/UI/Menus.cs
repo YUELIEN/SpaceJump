@@ -161,34 +161,39 @@ namespace SpaceJump.UI
         void FillPlanets()
         {
             Clear(_planetRoot);
-            LevelInfo[] levels = LevelDefinition.Catalogue;
-            for (int i = 0; i < levels.Length; i++)
+            // The four places, and after them the endless trip, which opens when all four have been visited.
+            var levels = new System.Collections.Generic.List<LevelInfo>(LevelDefinition.Catalogue) { LevelDefinition.Endless };
+            for (int i = 0; i < levels.Count; i++)
             {
                 LevelInfo level = levels[i];
+                bool endless = level.Id == LevelDefinition.EndlessId;
                 bool open = _flow.IsOpen(level.Id);
                 bool visited = open && _flow.Save.IsCompleted(level.Id);
-                RectTransform card = Card(level.Title, _planetRoot, new Vector2((i - (levels.Length - 1) * 0.5f) * 430f, -10f), new Vector2(390f, 540f));
+                RectTransform card = Card(level.Title, _planetRoot, new Vector2((i - (levels.Count - 1) * 0.5f) * 364f, -10f), new Vector2(336f, 540f));
                 // A picture of the planet itself, rendered from the same model the game flies to.
                 RectTransform planet = UiKit.Rect("Planet", card);
                 var picture = planet.gameObject.AddComponent<RawImage>();
                 picture.texture = Resources.Load<Texture2D>("Sky/" + level.Picture);
                 picture.color = new Color(1f, 1f, 1f, open ? 1f : 0.4f);
                 picture.raycastTarget = false;
-                Centered(planet, new Vector2(0f, 90f), new Vector2(270f, 270f));
-                TextMeshProUGUI name = UiKit.Label("Name", card, level.Title, 62f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
-                Centered(name.rectTransform, new Vector2(0f, -95f), new Vector2(370f, 80f));
+                Centered(planet, new Vector2(0f, 90f), new Vector2(250f, 250f));
+                TextMeshProUGUI name = UiKit.Label("Name", card, level.Title, 58f, open ? Palette.Pencil : Palette.WithAlpha(Palette.Pencil, 0.45f));
+                Centered(name.rectTransform, new Vector2(0f, -95f), new Vector2(330f, 80f));
 
                 string info;
-                if (!open) info = "先去" + levels[i - 1].Title;
-                else if (!visited) info = "還沒去過";
+                bool big = false;
+                if (!open) info = endless ? "四個地方都去過才開放" : "先去" + levels[i - 1].Title;
+                else if (!visited) info = endless ? "能飛多遠？" : "還沒去過";
+                else if (endless) info = "最遠 " + _flow.Save.Level(level.Id).best_waves + " 波";
                 else
                 {
                     int stars = _flow.Save.Level(level.Id).best_stars;
                     info = new string('★', stars) + new string('☆', 3 - stars);
+                    big = true;
                 }
-                TextMeshProUGUI sub = UiKit.Label("Info", card, info, visited ? 64f : 36f,
+                TextMeshProUGUI sub = UiKit.Label("Info", card, info, big ? 64f : !open && endless ? 28f : 36f,
                     open ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f));
-                Centered(sub.rectTransform, new Vector2(0f, -185f), new Vector2(370f, 80f));
+                Centered(sub.rectTransform, new Vector2(0f, -185f), new Vector2(330f, 80f));
 
                 if (open)
                 {
@@ -196,7 +201,7 @@ namespace SpaceJump.UI
                     {
                         TextMeshProUGUI badge = UiKit.Label("Badge", card, level.Title + "徽章", 30f, Palette.Paper);
                         Image badgeBg = UiKit.Box("BadgeBg", card, Palette.Copper);
-                        Centered(badgeBg.rectTransform, new Vector2(88f, 215f), new Vector2(194f, 50f));
+                        Centered(badgeBg.rectTransform, new Vector2(64f, 215f), new Vector2(188f, 50f));
                         badge.transform.SetParent(badgeBg.transform, false);
                         UiKit.Stretch(badge.rectTransform);
                     }

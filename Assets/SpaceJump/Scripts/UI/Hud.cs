@@ -60,6 +60,11 @@ namespace SpaceJump.UI
         // In-game
         Image _energyFill;
         RectTransform _journeyMarker;
+        // The endless trip: which wave it is, and the cells of the battery, in place of the journey.
+        GameObject _journey, _endless;
+        TextMeshProUGUI _waveText;
+        Image[] _cells;
+        float _cellPunch;
         const float JourneyHalf = 270f;
         RectTransform _energyBar;
         TextMeshProUGUI _energyLabel, _jumpCount, _scoreText, _comboText, _promptText, _promptSub, _timeText;
@@ -78,6 +83,7 @@ namespace SpaceJump.UI
         // Result
         TextMeshProUGUI _resultTitle, _resultStats, _resultBadge;
         readonly Image[] _resultStars = new Image[3];
+        TextMeshProUGUI _resultWaves;   // the endless trip: how far it got, where the stars would be
         float _resultTimer;
         int _resultStarsShown;
 
@@ -345,6 +351,7 @@ namespace SpaceJump.UI
 
             // The journey from the Earth to where this level goes, along the bottom.
             RectTransform journey = UiKit.Rect("Journey", _play.transform);
+            _journey = journey.gameObject;
             UiKit.Place(journey, new Vector2(0.5f, 0f), new Vector2(0f, 66f), new Vector2(700f, 70f));
             Image line = UiKit.Box("Line", journey, Palette.WithAlpha(Palette.StoneDark, 0.45f));
             UiKit.Place(line.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(JourneyHalf * 2f, 5f));
@@ -366,6 +373,35 @@ namespace SpaceJump.UI
             _journeyMarker.anchorMin = _journeyMarker.anchorMax = _journeyMarker.pivot = new Vector2(0.5f, 0.5f);
             _journeyMarker.sizeDelta = new Vector2(40f, 40f);
             _journeyMarker.localEulerAngles = new Vector3(0f, 0f, -90f);
+
+            // The endless trip has nowhere to arrive: the wave and the battery are shown there instead.
+            RectTransform endless = UiKit.Rect("Endless", _play.transform);
+            UiKit.Place(endless, new Vector2(0.5f, 0f), new Vector2(0f, 66f), new Vector2(700f, 70f));
+            _endless = endless.gameObject;
+            // On a strip of paper, so that it can be read over the engines' fire.
+            Image strip = UiKit.Box("Strip", endless, Palette.WithAlpha(Palette.Paper, 0.9f));
+            UiKit.Place(strip.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560f, 64f));
+            strip.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            strip.rectTransform.anchoredPosition = new Vector2(20f, 0f);
+            _waveText = UiKit.Label("Wave", endless, "", 44f, Palette.Copper, TextAlignmentOptions.Right);
+            UiKit.Place(_waveText.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(300f, 60f));
+            _waveText.rectTransform.pivot = new Vector2(1f, 0.5f);
+            _waveText.rectTransform.anchoredPosition = new Vector2(-40f, 0f);
+            TextMeshProUGUI power = UiKit.Label("Power", endless, "電力", 34f, Palette.StoneDark, TextAlignmentOptions.Left);
+            UiKit.Place(power.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(90f, 50f));
+            power.rectTransform.pivot = new Vector2(0f, 0.5f);
+            power.rectTransform.anchoredPosition = new Vector2(20f, 0f);
+            _cells = new Image[_flow.Rules.endlessLives];
+            for (int i = 0; i < _cells.Length; i++)
+            {
+                _cells[i] = UiKit.Box("Cell" + i, endless, Palette.Copper);
+                RectTransform cell = _cells[i].rectTransform;
+                cell.anchorMin = cell.anchorMax = cell.pivot = new Vector2(0.5f, 0.5f);
+                cell.anchoredPosition = new Vector2(128f + i * 62f, 0f);
+                cell.sizeDelta = new Vector2(52f, 30f);
+            }
+            _journey.SetActive(!_flow.Level.endless);
+            _endless.SetActive(_flow.Level.endless);
 
             // Keyboard reminder, for when no camera is in use.
             _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　S 蹲下　W 舉手　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
@@ -451,6 +487,10 @@ namespace SpaceJump.UI
                 _resultStars[i] = star;
             }
 
+            _resultWaves = UiKit.Label("Waves", card.transform, "", 150f, Palette.Copper);
+            UiKit.Place(_resultWaves.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -180f), new Vector2(940f, 200f));
+            _resultWaves.gameObject.SetActive(false);
+
             _resultStats = UiKit.Label("Stats", card.transform, "", 50f, Palette.Pencil);
             UiKit.Place(_resultStats.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -400f), new Vector2(940f, 150f));
             _resultStats.lineSpacing = 18f;
@@ -479,6 +519,20 @@ namespace SpaceJump.UI
             _runner.JumpCounted += _ => _jumpPunch = 1f;
             _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f, true);
             _shownCombo = 0;
+            if (_runner.Endless)
+            {
+                _runner.WaveStarted += wave =>
+                {
+                    _waveText.text = "第 " + wave + " 波";
+                    Pop("第 " + wave + " 波！", Palette.Copper, 130f, 1.4f, true);
+                };
+                _runner.LivesChanged += lost =>
+                {
+                    _cellPunch = 1f;
+                    if (!lost) _flow.Audio.Play(Sfx.Star);
+                };
+                _waveText.text = "準備出發";
+            }
         }
 
         void OnStateChanged(FlowState state)
@@ -532,7 +586,7 @@ namespace SpaceJump.UI
 
         string MonsterName(ActiveEvent e)
         {
-            return Rewards.MonsterOf(_flow.Level.levelId, e.Ordinal).Name;
+            return Rewards.MonsterOf(e.Theme, e.Ordinal).Name;
         }
 
         void SetPrompt(Sprite icon, string text, string sub)
@@ -641,13 +695,24 @@ namespace SpaceJump.UI
         void ShowResult()
         {
             int stars = _flow.LastStars;
-            _resultTitle.text = stars >= 3 ? "太厲害了！" : stars == 2 ? "任務完成！" : _flow.Level.Info.ArriveText;
+            bool endless = _flow.Level.endless;
+            _resultTitle.text = endless ? "無盡宇宙"
+                : stars >= 3 ? "太厲害了！" : stars == 2 ? "任務完成！" : _flow.Level.Info.ArriveText;
             _resultStats.text = "跳了 " + _score.JumpCount + " 下　　" + _score.Score + " 分\n"
                 + "完成 " + _score.EventsSucceeded + " / " + _score.EventsTotal + " 個任務　　最高連續 " + _score.BestCombo;
             string news = _flow.LastRunNewBadge ? "得到" + _flow.Level.Info.Title + "徽章！" : "";
-            string more = _flow.LastRunFinishedAll ? "太空任務全部完成！"
+            string more = _flow.LastRunFinishedAll ? "全部完成！無盡宇宙開放了！"
                 : _flow.LastRunOpened != null ? LevelDefinition.InfoOf(_flow.LastRunOpened).Title + "可以去了！" : "";
             _resultBadge.text = news.Length > 0 && more.Length > 0 ? news + "　" + more : news + more;
+            if (endless)
+            {
+                int best = _flow.Save.Level(LevelDefinition.EndlessId).best_waves;
+                _resultBadge.text = _flow.LastRunRecord && _flow.LastWaves > 0 ? "新紀錄！" : best > 0 ? "最遠紀錄 " + best + " 波" : "下次飛更遠！";
+                _resultWaves.text = "飛過 " + _flow.LastWaves + " 波";
+            }
+            _resultWaves.gameObject.SetActive(endless);
+            // The endless trip gives no stars: how far it got stands in their place.
+            foreach (Image star in _resultStars) star.gameObject.SetActive(!endless);
             for (int i = _resultAlien.childCount - 1; i >= 0; i--) Destroy(_resultAlien.GetChild(i).gameObject);
             if (_flow.LastAlienDrop != null && Rewards.TryGetAlien(_flow.LastAlienDrop, out Rewards.Alien alien))
             {
@@ -777,6 +842,18 @@ namespace SpaceJump.UI
             // The journey: the marker travels from the Earth to the destination as the level goes on.
             float journey = Mathf.Clamp01((float)(_flow.LevelTime / Mathf.Max(1f, _flow.Level.duration)));
             _journeyMarker.anchoredPosition = new Vector2(Mathf.Lerp(-JourneyHalf, JourneyHalf, journey), 0f);
+            if (_runner != null && _runner.Endless)
+            {
+                _cellPunch = Mathf.MoveTowards(_cellPunch, 0f, dt * 4f);
+                for (int i = 0; i < _cells.Length; i++)
+                {
+                    bool full = i < _runner.Lives;
+                    _cells[i].color = full ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.25f);
+                    // The cell just lost, or just given back, jumps.
+                    bool changed = i == _runner.Lives || i == _runner.Lives - 1;
+                    _cells[i].rectTransform.localScale = Vector3.one * (1f + (changed ? 0.5f * _cellPunch : 0f));
+                }
+            }
             _energyBar.localScale = Vector3.one * (_score.IsBoosting ? 1f + 0.03f * Mathf.Sin(Time.unscaledTime * 14f) : 1f);
 
             _jumpCount.text = _score.JumpCount.ToString();
@@ -834,7 +911,7 @@ namespace SpaceJump.UI
                     SetPrompt(_iconStar, "休息一下", "");
                     _promptText.fontSize = 66f;
                 }
-                int left = Mathf.Max(1, Mathf.CeilToInt((float)(_flow.Level.restAt + _flow.Level.restSeconds - _flow.LevelTime)));
+                int left = Mathf.Max(1, Mathf.CeilToInt((float)_flow.Level.RestLeft(_flow.LevelTime)));
                 _promptSub.text = "深呼吸　" + left + " 秒後繼續";
                 _promptPunch = Mathf.MoveTowards(_promptPunch, 0f, dt * 5f);
                 _promptRoot.localScale = Vector3.one * (1f + 0.02f * Mathf.Sin(Time.unscaledTime * 3f) + 0.3f * _promptPunch);

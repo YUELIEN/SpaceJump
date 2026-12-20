@@ -90,6 +90,9 @@ namespace SpaceJump
         /// <summary>Every friend this run added to the picture book.</summary>
         public readonly System.Collections.Generic.List<string> LastNewAliens = new System.Collections.Generic.List<string>();
         public int TutorialStep { get; private set; }
+        /// <summary>The endless trip: waves cleared in the run just ended, and whether that beat the best before.</summary>
+        public int LastWaves { get; private set; }
+        public bool LastRunRecord { get; private set; }
 
         // IMotionState
         public bool IsSquatting => Detector != null && Detector.IsSquatting;
@@ -165,7 +168,7 @@ namespace SpaceJump
         {
             if (State != FlowState.Home) return;
             Score = new ScoreKeeper(Rules);
-            Runner = new LevelRunner(Level, Rules, Score, this);
+            Runner = new LevelRunner(Level, Rules, Score, this, Environment.TickCount);
             Runner.Finished += OnLevelFinished;
             Runner.EventResolved += OnEventResolved;
             _rescued.Clear();
@@ -421,8 +424,8 @@ namespace SpaceJump
         void OnEventResolved(ActiveEvent e)
         {
             if (!e.Success) return;
-            if (e.Type == LevelEventType.Alien) _rescued.Add(Rewards.AlienOf(Level.levelId, e.Ordinal).Id);
-            else if (e.Type == LevelEventType.BlackHoleMonster) _beaten.Add(Rewards.MonsterOf(Level.levelId, e.Ordinal).Id);
+            if (e.Type == LevelEventType.Alien) _rescued.Add(Rewards.AlienOf(e.Theme, e.Ordinal).Id);
+            else if (e.Type == LevelEventType.BlackHoleMonster) _beaten.Add(Rewards.MonsterOf(e.Theme, e.Ordinal).Id);
         }
 
         void OnLevelFinished()
@@ -430,22 +433,37 @@ namespace SpaceJump
             _frozenLevelTime = LevelTime;
             Audio.StopMusic();
 
-            LastStars = Score.Stars;
             LevelProgress progress = Save.Level(Level.levelId);
-            string next = LevelDefinition.NextOf(Level.levelId);
-            LastRunOpened = progress.completed ? null : next;
-            LastRunFinishedAll = !progress.completed && next == null;
-            progress.completed = true;
-            progress.best_stars = Mathf.Max(progress.best_stars, LastStars);
+            LastRunNewBadge = false;
+            LastRunRecord = false;
+            if (Level.endless)
+            {
+                // No stars and no badge on the endless trip: how far it got is what counts.
+                LastStars = 0;
+                LastRunOpened = null;
+                LastRunFinishedAll = false;
+                LastWaves = Runner.WavesCleared;
+                LastRunRecord = LastWaves > progress.best_waves || (LastWaves == progress.best_waves && Score.Score > progress.best_score);
+                progress.completed = true;
+                progress.best_waves = Mathf.Max(progress.best_waves, LastWaves);
+            }
+            else
+            {
+                LastStars = Score.Stars;
+                string next = LevelDefinition.NextOf(Level.levelId);
+                LastRunOpened = progress.completed ? null : next;
+                LastRunFinishedAll = !progress.completed && next == null;
+                progress.completed = true;
+                progress.best_stars = Mathf.Max(progress.best_stars, LastStars);
+                Save.collection.total_stars_earned += LastStars;
+                if (LastStars >= Rules.badgeMinStars && !Save.collection.badges.Contains(Level.levelId))
+                {
+                    Save.collection.badges.Add(Level.levelId);
+                    LastRunNewBadge = true;
+                }
+            }
             progress.best_score = Mathf.Max(progress.best_score, Score.Score);
             progress.best_combo = Mathf.Max(progress.best_combo, Score.BestCombo);
-            Save.collection.total_stars_earned += LastStars;
-            LastRunNewBadge = false;
-            if (LastStars >= Rules.badgeMinStars && !Save.collection.badges.Contains(Level.levelId))
-            {
-                Save.collection.badges.Add(Level.levelId);
-                LastRunNewBadge = true;
-            }
 
             // Every friend waved in during the run comes home; the result shows a new one first.
             LastAlienDrop = null;

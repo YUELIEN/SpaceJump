@@ -525,5 +525,168 @@ namespace SpaceJump.Tests
             for (double t = 0; t < 15; t += 0.5) _runner.Tick(t);
             CollectionAssert.AreEqual(new[] { 0, 0, 1 }, ordinals);
         }
+
+        // ── The endless trip ─────────────────────────────────────────────
+
+        void BuildEndless(int seed = 7)
+        {
+            _level = LevelDefinition.CreateEndless();
+            _rules = new GameRules { beatLatencyOffset = 0f };
+            _score = new ScoreKeeper(_rules);
+            _motion = new FakeMotion();
+            _runner = new LevelRunner(_level, _rules, _score, _motion, seed);
+            _resolved = new List<ActiveEvent>();
+            _runner.EventResolved += _resolved.Add;
+        }
+
+        [Test]
+        public void Endless_OpensOnlyWhenEveryPlaceHasBeenVisited()
+        {
+            var done = new HashSet<string>();
+            foreach (LevelInfo info in LevelDefinition.Catalogue)
+            {
+                Assert.IsFalse(LevelDefinition.IsOpen(LevelDefinition.EndlessId, done.Contains), "before " + info.Id);
+                done.Add(info.Id);
+            }
+            Assert.IsTrue(LevelDefinition.IsOpen(LevelDefinition.EndlessId, done.Contains));
+            Assert.AreEqual("無盡宇宙", LevelDefinition.InfoOf(LevelDefinition.EndlessId).Title);
+            foreach (LevelInfo info in LevelDefinition.Catalogue) Assert.AreNotEqual(LevelDefinition.EndlessId, info.Id);
+        }
+
+        [Test]
+        public void EndlessWaves_OneThingAtATime_EachPlaceInTurn_AndHarderAsTheyGo()
+        {
+            var rules = new GameRules();
+            var random = new System.Random(3);
+            float start = EndlessWaves.FirstStart;
+            for (int i = 0; i < 12; i++)
+            {
+                EndlessWave wave = EndlessWaves.Build(i, start, 120f, rules, random);
+                Assert.AreEqual(EndlessWaves.Themes[i % 4], wave.Theme);
+                float freeAt = wave.Start - 0.001f;
+                int same = 0;
+                for (int k = 0; k < wave.Events.Count; k++)
+                {
+                    LevelEventDef e = wave.Events[k];
+                    Assert.GreaterOrEqual(e.time, freeAt, "wave " + i + " event " + k + " comes before the one before it is over");
+                    freeAt = e.time + EndlessWaves.Length(e.type, rules, 120f) + 1f;
+                    Assert.AreEqual(wave.Theme, e.theme);
+                    same = k > 0 && e.type == wave.Events[k - 1].type ? same + 1 : 1;
+                    if (wave.Theme != "moon") Assert.LessOrEqual(same, 2, "three the same running in wave " + i);
+                    if (e.type == LevelEventType.Combo)
+                    {
+                        ComboMove[] moves = LevelDefinition.MovesOf(e.amount);
+                        Assert.AreEqual(3, moves.Length);
+                        CollectionAssert.AllItemsAreUnique(moves);
+                    }
+                }
+                // Its own thing, its monster last, and a breather before the next.
+                LevelEventType own = wave.Theme == "mars" ? LevelEventType.Sandstorm : wave.Theme == "saturn" ? LevelEventType.RingDive
+                    : wave.Theme == "blackhole" ? LevelEventType.Combo : LevelEventType.Meteor;
+                Assert.IsTrue(wave.Events.Exists(e => e.type == own));
+                LevelEventDef last = wave.Events[wave.Events.Count - 1];
+                Assert.AreEqual(LevelEventType.BlackHoleMonster, last.type);
+                Assert.AreEqual(EndlessWaves.MonsterJumps(i, rules), last.amount);
+                Assert.LessOrEqual(last.amount, 36, "more than a child skips in twenty seconds");
+                Assert.GreaterOrEqual(wave.RestAt, last.time + rules.monsterSeconds);
+                Assert.GreaterOrEqual(wave.End, wave.RestAt + EndlessWaves.RestSeconds + 1f);
+                Assert.Less(wave.End - wave.Start, 110f, "a wave is a short level");
+                start = wave.End;
+            }
+            Assert.Greater(EndlessWaves.Gap(0, rules), EndlessWaves.Gap(4, rules));
+            Assert.AreEqual(rules.endlessGapMin, EndlessWaves.Gap(50, rules));
+            Assert.Greater(EndlessWaves.MonsterJumps(3, rules), EndlessWaves.MonsterJumps(0, rules));
+        }
+
+        [Test]
+        public void Endless_MissesCostTheBattery_AndTheLastCellEndsTheTrip()
+        {
+            BuildEndless();
+            var lost = new List<bool>();
+            _runner.LivesChanged += lost.Add;
+            int waves = 0;
+            _runner.WaveStarted += w => waves = w;
+            Assert.AreEqual(_rules.endlessLives, _runner.Lives);
+            // Nobody does anything: every event is missed.
+            double t = 0;
+            for (; t < 120 && !_runner.IsOver; t += 0.1) _runner.Tick(t);
+            Assert.IsTrue(_runner.IsOver);
+            Assert.AreEqual(0, _runner.Lives);
+            Assert.AreEqual(1, waves);
+            Assert.AreEqual(_rules.endlessLives, _resolved.Count);
+            CollectionAssert.AreEqual(new[] { true, true, true }, lost);
+            Assert.IsTrue(_runner.AllEventsDone, "nothing more comes once the battery is flat");
+            Assert.AreEqual(_rules.endlessLives, _score.EventsTotal);
+            for (double more = t; more < t + 60; more += 0.5) _runner.Tick(more);
+            Assert.AreEqual(_rules.endlessLives, _resolved.Count);
+            Assert.IsFalse(_level.IsResting(t + 30));
+            Assert.IsFalse(_runner.IsFinished, "the landing ends it, not the clock");
+        }
+
+        [Test]
+        public void Endless_GoesOnWaveAfterWave_WithABreather_AndACellBackForEachWaveCleared()
+        {
+            BuildEndless();
+            // A player who does everything asked, and misses one meteor along the way.
+            ActiveEvent letGo = null;
+            var themes = new List<string>();
+            var monsters = new List<int>();
+            _runner.EventStarted += e =>
+            {
+                if (e.Type == LevelEventType.BlackHoleMonster) { themes.Add(e.Theme); monsters.Add(e.Ordinal); }
+            };
+            double t = 0;
+            int restsSeen = 0;
+            bool resting = false;
+            for (; t < 420; t += 0.05)
+            {
+                _runner.Tick(t);
+                bool now = _level.IsResting(t);
+                if (now && !resting)
+                {
+                    restsSeen++;
+                    Assert.AreEqual(0, _runner.Active.Count, "something is still going on in the breather");
+                    Assert.AreEqual(EndlessWaves.RestSeconds, _level.RestLeft(t), 0.1);
+                }
+                resting = now;
+                for (int i = _runner.Active.Count - 1; i >= 0; i--)
+                {
+                    ActiveEvent e = _runner.Active[i];
+                    if (t < e.WindowStart) continue;
+                    switch (e.Type)
+                    {
+                        case LevelEventType.Meteor:
+                            if (letGo == null) letGo = e;
+                            if (e == letGo) break;
+                            _runner.OnMotion(MotionType.JumpStart, t);
+                            break;
+                        case LevelEventType.Satellite: _runner.OnMotion(MotionType.SquatHold, t); break;
+                        case LevelEventType.Alien: _runner.OnMotion(MotionType.HandRaise, t); break;
+                        case LevelEventType.BeatGroup:
+                            for (int b = 0; b < e.BeatHit.Length; b++)
+                                if (!e.BeatHit[b] && System.Math.Abs(t - (e.FirstBeatTime + b * e.BeatInterval)) < 0.03) _runner.OnMotion(MotionType.JumpStart, t);
+                            break;
+                        case LevelEventType.BlackHoleMonster: _runner.OnMotion(MotionType.JumpLand, t); break;
+                        case LevelEventType.RingDive: _motion.IsSquatting = true; break;
+                        case LevelEventType.Combo:
+                            if (e.Moves[e.MovesDone] == ComboMove.Jump) _runner.OnMotion(MotionType.JumpLand, t);
+                            else if (e.Moves[e.MovesDone] == ComboMove.Squat) _motion.IsSquatting = true;
+                            else _motion.IsHandRaised = true;
+                            break;
+                    }
+                }
+                if (_runner.Active.Count == 0) { _motion.IsSquatting = false; _motion.IsHandRaised = false; }
+            }
+            Assert.IsFalse(_runner.IsOver);
+            Assert.IsFalse(_runner.AllEventsDone, "the endless trip is never done while the battery lasts");
+            Assert.GreaterOrEqual(_runner.WavesCleared, 4);
+            Assert.AreEqual(_runner.WavesCleared, restsSeen);
+            Assert.AreEqual(1, _resolved.FindAll(e => !e.Success).Count, "only the one meteor let go was missed");
+            Assert.AreEqual(_rules.endlessLives, _runner.Lives, "the cell lost in the first wave came back when it was cleared");
+            // Each place in turn, and the black hole's first monster the first time round.
+            CollectionAssert.AreEqual(new[] { "moon", "mars", "saturn", "blackhole" }, themes.GetRange(0, 4));
+            Assert.AreEqual(0, monsters[3]);
+            Assert.AreEqual(_resolved.Count + _runner.Active.Count, _score.EventsTotal);
+        }
     }
 }
