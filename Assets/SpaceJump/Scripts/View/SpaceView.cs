@@ -401,25 +401,25 @@ namespace SpaceJump.View
             float approach = Smooth((t - 6f) / (total - 16f));
             // Nearer than the planets going by, which pass behind it.
             const float depth = PlanetDepth - 7f;
-            Vector3 pos = Vector3.Lerp(OnScreen(-10.1f, 2.1f, depth), OnScreen(-7.4f, 0.7f, depth), approach);
-            float size = Mathf.Lerp(0.3f, 1.35f, approach);
+            Vector3 pos = Vector3.Lerp(OnScreen(-10.4f, 2.2f, depth), OnScreen(-7.7f, 0.9f, depth), approach);
+            float size = Mathf.Lerp(0.22f, 1f, approach);
             bool visible = away && !arrived && t > 6f;
-            _hole.Spin = -70f;
+            _hole.Spin = 1f;
             if (landing)
             {
                 float pull = Smooth(film / HoleSwallows);
                 float leave = Smooth((film - HoleSwallows) / (HoleBehind - HoleSwallows));
                 pos = Vector3.Lerp(pos, OnScreen(0f, 0.2f, depth), pull) - ScreenUp * 9f * leave;
-                size = Mathf.Lerp(size, 2.5f, pull) * (1f - leave);
+                size = Mathf.Lerp(size, 2.2f, pull) * (1f - leave);
                 visible = film < HoleBehind;
-                _hole.Spin = Mathf.Lerp(-70f, -460f, pull);
+                _hole.Spin = Mathf.Lerp(1f, 6f, pull);
                 if (!_through && film >= HoleSwallows)
                 {
                     _through = true;
                     Vector3 middle = Beside(0f, 1.2f);
-                    Build.Burst(middle, Palette.Lemon, 70, 9f, 0.26f);
-                    Build.Burst(middle, Palette.Rose, 50, 7f, 0.22f);
-                    Build.Burst(middle, Palette.LilacDark, 50, 6f, 0.22f);
+                    Build.Burst(middle, Palette.EmberHot, 70, 9f, 0.26f);
+                    Build.Burst(middle, Palette.Ember, 50, 7f, 0.22f);
+                    Build.Burst(middle, Palette.EmberDeep, 50, 6f, 0.22f);
                     if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.45f);
                     _flow.Audio.Play(SpaceJump.Audio.Sfx.Whoosh);
                 }

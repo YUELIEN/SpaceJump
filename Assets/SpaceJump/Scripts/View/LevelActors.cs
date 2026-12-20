@@ -242,7 +242,7 @@ namespace SpaceJump.View
     public sealed class ComboActor : EventActor
     {
         const float Size = 1.9f;
-        Transform _disc;
+        BlackHole _hole;
         Transform[] _lamps;
         Renderer[] _lampRenderers;
         float[] _pop;
@@ -252,14 +252,8 @@ namespace SpaceJump.View
             ComboActor a = Make<ComboActor>(stage, "GravityLock", e);
             a.transform.localPosition = StageView.MonsterSpot + Vector3.up * 0.1f;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
-            Transform tilt = Build.Group("DiscTilt", a.transform);
-            tilt.rotation = BlackHole.DiscTurn(18f, 0f);
-            a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.62f);
-            foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            Build.Part(PrimitiveType.Sphere, "Core", a.transform, "Void", Vector3.zero, Vector3.one * 1.24f)
-                .GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            BlackHole.Facing("Rim", a.transform, 0.65f, 0.06f, Palette.Lemon);
+            a._hole = BlackHole.Create(a.transform, "Hole", 2.3f);
+            a._hole.transform.localScale = Vector3.one * 0.6f;
 
             int n = e.Moves.Length;
             a._lamps = new Transform[n];
@@ -290,7 +284,8 @@ namespace SpaceJump.View
         public override void Tick(double now)
         {
             float appear = Mathf.Clamp01((float)(now - Event.StartTime) / 0.5f);
-            _disc.Rotate(0f, -170f * Time.deltaTime, 0f, Space.Self);
+            // The lock turns faster with every lamp lit.
+            _hole.Spin = 1f + Event.MovesDone;
             for (int i = 0; i < _lamps.Length; i++)
             {
                 _pop[i] = Mathf.MoveTowards(_pop[i], 0f, Time.deltaTime * 4f);

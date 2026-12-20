@@ -1,7 +1,6 @@
 # Builds the game's space models and exports each as an FBX for Unity.
 #
 #   blender --background --factory-startup --python make_models.py -- <fbx output dir> [<preview dir> [<card art dir>]]
-# With --hole-only after the three directories, only the black hole's card is drawn.
 #
 # Units are metres and match Unity one to one. Blender is Z-up; the exporter turns that into Unity's Y-up.
 # Material slots are named after the materials in Assets/SpaceJump/Resources/Materials: Unity swaps
@@ -14,7 +13,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Quaternion, Vector, noise
+from mathutils import Matrix, Vector, noise
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT_DIR = args[0] if args else os.path.join(os.path.dirname(__file__), "out")
@@ -37,11 +36,6 @@ PREVIEW = {
     "MoonDark": (0.56, 0.57, 0.58, 0.0, 0.9, 0),
     "EarthOcean": (0.29, 0.35, 0.60, 0.0, 0.45, 0),
     "EarthLand": (0.25, 0.56, 0.54, 0.0, 0.8, 0),
-    # Only for the black hole's card: the game paints the disc in these (Palette: Void, Lemon, Rose, LilacDark).
-    "Void": (0.006, 0.006, 0.008, 0.0, 1.0, 0),
-    "HoleHot": (0.93, 0.72, 0.19, 0.0, 0.6, 0.6),
-    "HoleMid": (0.92, 0.37, 0.47, 0.0, 0.6, 0.25),
-    "HoleFar": (0.21, 0.12, 0.53, 0.0, 0.6, 0.15),
 }
 
 
@@ -779,7 +773,7 @@ for model in models:
     export(model)
 mecha = make_mecha()
 export_group("Mecha", mecha)
-if PREVIEW_DIR and "--hole-only" not in args:
+if PREVIEW_DIR:
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     preview(models, PREVIEW_DIR)
     # The mecha from the front, the way the game's camera sees it, and from behind.
@@ -790,36 +784,9 @@ if CARD_DIR:
     for o in mecha:
         o.hide_render = True
     by_name = {o.name: o for o in models}
-    # The black hole, as the game draws it (BlackHole.cs): a black ball, a bright rim, and the
-    # disc of light seen nearly face on, so that it is not one more ringed planet.
-    eye = Vector((-1, -1, 0.816)).normalized()
-    face = Vector((0, 0, 1)).rotation_difference(eye)
-    across = Vector((0, 0, 1)).cross(eye).normalized()
-    core = Model("CardBlackHoleCore", sharp_angle=60)
-    core.sphere(1.0, "Void", None, 4)
-    core_obj = core.build()
-    rim = Model("CardBlackHoleRim", sharp_angle=60)
-    rim.lathe([(0.98, -0.01), (1.1, -0.01), (1.1, 0.01), (0.98, 0.01), (0.98, -0.01)], "HoleHot", segments=72)
-    rim_obj = rim.build()
-    rim_obj.rotation_mode = "QUATERNION"
-    rim_obj.rotation_quaternion = face
-    disc = Model("CardBlackHoleDisc", sharp_angle=60)
-    for inner, outer, mat in ((1.12, 1.3, "HoleHot"), (1.34, 1.62, "HoleMid"), (1.67, 1.95, "HoleFar"), (2.02, 2.1, "HoleMid")):
-        disc.lathe([(inner, -0.015), (outer, -0.01), (outer, 0.01), (inner, 0.015), (inner, -0.015)], mat, segments=72)
-    rnd = random.Random(5)
-    for k in range(9):
-        a = 2 * math.pi * k / 9 + rnd.uniform(-0.2, 0.2)
-        r = rnd.uniform(1.4, 2.0)
-        disc.sphere(rnd.uniform(0.05, 0.1), "HoleHot" if k % 3 == 0 else "HoleMid", T(r * math.cos(a), r * math.sin(a), 0.03), 1)
-    disc_obj = disc.build()
-    disc_obj.rotation_mode = "QUATERNION"
-    turned = [Quaternion(eye, math.radians(-12)) @ Quaternion(across, math.radians(s * 36)) @ face for s in (1, -1)]
-    # Of the two ways to tip it, the one that leaves the near half of the disc at the bottom of the picture.
-    disc_obj.rotation_quaternion = max(turned, key=lambda q: (q @ Vector((0, 0, 1))).z)
+    # The black hole's card is not made here: it is drawn by Tools/make_hole_card.py.
     by_name["PlanetSaturn"].rotation_euler = (math.radians(-12), math.radians(18), 0)
     bpy.context.view_layer.update()
-    cards = [("CardBlackHole", [core_obj, rim_obj, disc_obj], tuple(eye))]
-    if "--hole-only" not in args:
-        cards += [by_name["PlanetMoon"], by_name["PlanetSmall"], by_name["PlanetSaturn"], by_name["PlanetEarth"]]
-    preview(cards, CARD_DIR, size=512, samples=48, transparent=True, sun_power=2.0, ambient=0.4)
+    preview([by_name["PlanetMoon"], by_name["PlanetSmall"], by_name["PlanetSaturn"], by_name["PlanetEarth"]],
+            CARD_DIR, size=512, samples=48, transparent=True, sun_power=2.0, ambient=0.4)
 print("DONE")

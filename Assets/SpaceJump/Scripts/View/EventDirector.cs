@@ -888,15 +888,14 @@ namespace SpaceJump.View
     /// The monster at the end of a place: a ball with big eyes and something of that place about
     /// it. The Moon's is a cratered yellow moon with pebbles circling it, Mars's is rust with horns in a
     /// swirl of dust, Saturn's is ice with rings, and the black hole's is a black ball in a disc
-    /// of light, whose king wears a crown. They are funny, not scary: every jump shrinks them,
+    /// of fire, whose king wears a crown. They are funny, not scary: every jump shrinks them,
     /// and at the end they turn into stars or yawn and drift off.
     /// </summary>
     public sealed class MonsterActor : EventActor
     {
         float _big = 2.1f;   // next to the mecha, not the pilot
         Transform _rings;
-        Transform _disc;
-        LineRenderer _rim;
+        BlackHole _hole;
 
         public static MonsterActor Create(Transform stage, ActiveEvent e, Rewards.Monster kind)
         {
@@ -958,17 +957,10 @@ namespace SpaceJump.View
 
                 default:
                 {
-                    // A black hole with eyes: a flat black ball with a bright rim.
-                    ball = Build.Part(PrimitiveType.Sphere, "Ball", a.transform, "Void", Vector3.zero, Vector3.one * 1.5f);
-                    ball.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    a._rim = BlackHole.Facing("Rim", a.transform, 0.79f, 0.08f, Palette.Lemon);
-                    // The swirl of dust and light a black hole pulls round itself.
-                    // It is seen nearly face on, round the ball like a mane, and leaves the face clear.
-                    Transform tilt = Build.Group("DiscTilt", a.transform);
-                    tilt.rotation = BlackHole.DiscTurn(24f, 10f);
-                    a._disc = Build.Model("BlackHoleDisc", tilt, Vector3.zero, 0.75f);
-                    foreach (Renderer r in a._disc.GetComponentsInChildren<Renderer>())
-                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    // A black hole with eyes. Its disc of fire is all behind the ball, which leaves the face clear.
+                    a._hole = BlackHole.Create(a.transform, "Hole", 2.2f, true);
+                    a._hole.transform.localScale = Vector3.one * 0.75f;
+                    ball = a._hole.transform;
                     if (kind.Id == "monster_king")
                     {
                         // The king is bigger, and wears a crown.
@@ -993,7 +985,7 @@ namespace SpaceJump.View
                 Build.Part(PrimitiveType.Sphere, "Pupil", a.transform, "Pencil", new Vector3(0.24f * side, 0.1f, 0.73f), new Vector3(0.15f, 0.18f, 0.06f));
             }
             // On the black ball the mouth is drawn in light.
-            Build.Part(PrimitiveType.Sphere, "Mouth", a.transform, a._rim != null ? "Glow" : "Pencil", new Vector3(0f, -0.2f, 0.7f), new Vector3(0.2f, 0.09f, 0.08f));
+            Build.Part(PrimitiveType.Sphere, "Mouth", a.transform, a._hole != null ? "Glow" : "Pencil", new Vector3(0f, -0.2f, 0.7f), new Vector3(0.2f, 0.09f, 0.08f));
             return a;
         }
 
@@ -1006,8 +998,6 @@ namespace SpaceJump.View
             float size = Mathf.Lerp(1f, 0.28f, progress) * appear;
             float bob = Mathf.Sin((float)now * 2.2f) * 0.12f;
             _rings.Rotate(0f, 80f * Time.deltaTime, 0f, Space.Self);
-            if (_disc != null) _disc.Rotate(0f, -150f * Time.deltaTime, 0f, Space.Self);
-            if (_rim != null) _rim.widthMultiplier = 0.04f * transform.localScale.x;
 
             if (!Resolved)
             {

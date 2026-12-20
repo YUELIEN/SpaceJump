@@ -28,6 +28,11 @@ namespace SpaceJump
         public static readonly Color Pencil = Hex("3A3D42");
         /// <summary>The inside of a black hole, and nothing else: the one thing darker than pencil.</summary>
         public static readonly Color Void = Hex("121317");
+        /// <summary>The fire round a black hole, from next to the hole outward. Used for nothing else.</summary>
+        public static readonly Color EmberHot = Hex("FFC247");
+        public static readonly Color Ember = Hex("FF7A1F");
+        public static readonly Color EmberDeep = Hex("E0421B");
+        public static readonly Color EmberDark = Hex("9A2A14");
         /// <summary>Accent: white light for energy, the rope, gates and success.</summary>
         public static readonly Color Glow = Hex("FFFFFF");
 

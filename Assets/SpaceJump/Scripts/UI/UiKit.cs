@@ -260,11 +260,11 @@ namespace SpaceJump.UI
             }
 
             bool king = monster.Id == "monster_king";
-            bool hole = monster.Level == "blackhole";   // a black ball with a rim of light, in a disc seen face on
+            bool hole = monster.Level == "blackhole";   // a black ball in its fire: the arch round it, the disc a band behind
             if (hole)
             {
-                Part("Disc", disc, Palette.Copper, Vector2.zero, new Vector2(1.42f, 1.42f));
-                if (beaten) Part("Gap", disc, Palette.Paper, Vector2.zero, new Vector2(1.26f, 1.26f));
+                Part("Arch", disc, Palette.Ember, Vector2.zero, new Vector2(1.36f, 1.36f));
+                Part("Disc", disc, Palette.EmberDeep, new Vector2(0f, -0.04f), new Vector2(1.9f, 0.2f));
             }
             // Behind the ball: horns, or the far side of a ring.
             if (monster.Id == "monster_mars")
@@ -278,7 +278,7 @@ namespace SpaceJump.UI
                 foreach (float x in new[] { -0.2f, 0f, 0.2f })
                     Part("CrownPoint", null, Palette.LemonDark, new Vector2(x, 0.62f), new Vector2(0.13f, 0.13f), 45f);
             }
-            if (beaten) Part("Outline", disc, hole ? Palette.Lemon : Palette.Pencil, Vector2.zero, hole ? new Vector2(1.12f, 1.12f) : new Vector2(1.04f, 1.04f));
+            if (beaten) Part("Outline", disc, hole ? Palette.EmberHot : Palette.Pencil, Vector2.zero, hole ? new Vector2(1.1f, 1.1f) : new Vector2(1.04f, 1.04f));
             Part("Ball", disc, monster.Color, Vector2.zero, Vector2.one);
             switch (monster.Id)
             {
