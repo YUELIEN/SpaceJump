@@ -36,6 +36,9 @@ namespace SpaceJump.View
         /// <summary>The way across the screen, flat in the world: what a thing flying past the mecha moves along.</summary>
         public static Vector3 Across => ScreenRight;
 
+        /// <summary>Straight at the camera: what a flat sign has to face to be seen square on.</summary>
+        public static Vector3 TowardCamera => -Away;
+
         const float WorldRadius = 10f;      // Earth and Moon, when the mecha stands on them
         const float CruiseSpeed = 1.3f;     // screen units per second at normal thrust
         const float SketchDepth = 50f;

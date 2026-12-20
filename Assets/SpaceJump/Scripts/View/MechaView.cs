@@ -8,7 +8,7 @@ namespace SpaceJump.View
     /// inside can be seen: the little astronaut stands on a motion pad there, and whatever the
     /// player does the astronaut does, and the mecha does it too. A jump fires the foot jets and
     /// lifts the whole machine, a squat folds its legs, a raised hand raises its arm. A jump timed
-    /// to a meteor also throws its fist, and the meteor is smashed.
+    /// to a meteor also throws the fist on that side, and the meteor is smashed.
     ///
     /// The model comes from Blender as loose parts with their origins at the joints; the
     /// hierarchy is put together here.
@@ -51,7 +51,8 @@ namespace SpaceJump.View
 
         float _thrust;
         bool _flying;
-        float _punch, _duck;        // seconds left of the helped moves
+        readonly float[] _punch = new float[2];  // seconds left of each arm's punch
+        float _duck;                // seconds left of the helped duck
         float _wobble;              // seconds left of the shake after being hit
         float _cheer;
         float _armUp, _crouch, _lift;
@@ -232,17 +233,26 @@ namespace SpaceJump.View
                 _lamps[i].sharedMaterial = Mats.Get(i < lamps ? "Glow" : "StoneDark");
         }
 
-        /// <summary>Throw the fist on the meteor's side, out to PunchPoint.</summary>
-        public void Punch()
+        // The mecha faces the camera, so the right of the screen is its own -x.
+        static float ArmSide(float across) { return across >= 0f ? -1f : 1f; }
+
+        /// <summary>Throw the fist on that side of the screen (right is positive), out to PunchPoint.</summary>
+        public void Punch(float across)
         {
-            _punch = PunchTime;
-            // The rocket in the elbow kicks.
-            foreach (Arm arm in _arms)
-                if (arm.Side < 0f) Build.Burst(arm.Fore.position, Palette.Glow, 18, 4f, 0.16f);
+            for (int i = 0; i < _arms.Length; i++)
+            {
+                if (_arms[i].Side != ArmSide(across)) continue;
+                _punch[i] = PunchTime;
+                // The rocket in the elbow kicks.
+                Build.Burst(_arms[i].Fore.position, Palette.Glow, 18, 4f, 0.16f);
+            }
         }
 
-        /// <summary>Where the fist lands at full reach: the meteor is smashed here.</summary>
-        public Vector3 PunchPoint => _body.TransformPoint(new Vector3(-5.55f, 2.3f, -0.1f));
+        /// <summary>Where the fist on that side lands at full reach: the meteor is smashed here.</summary>
+        public Vector3 PunchPoint(float across)
+        {
+            return _body.TransformPoint(new Vector3(ArmSide(across) * 5.55f, 2.3f, -0.1f));
+        }
 
         /// <summary>How long after Punch() the fist gets there.</summary>
         public const float PunchReach = 0.14f;
@@ -255,10 +265,18 @@ namespace SpaceJump.View
 
         public void Cheer() { _cheer = 1f; }
 
-        const float PunchTime = 0.6f;
+        const float PunchTime = 0.5f;
         const float DuckTime = 1.0f;
 
         // ── Every frame ──────────────────────────────────────────────────
+
+        // The punch: out fast, held a moment, back slower.
+        static float PunchCurve(float left)
+        {
+            if (left <= 0f) return 0f;
+            float since = PunchTime - left;
+            return Mathf.Clamp01(since / PunchReach) * (1f - Mathf.SmoothStep(0f, 1f, (since - 0.3f) / (PunchTime - 0.3f)));
+        }
 
         static float Bell(float left, float total)
         {
@@ -275,13 +293,13 @@ namespace SpaceJump.View
             float h = tracking ? _detector.HipHeight : 0f;
             bool handUp = tracking && _detector.IsHandUpNow;
 
-            _punch = Mathf.Max(0f, _punch - dt);
+            for (int i = 0; i < _punch.Length; i++) _punch[i] = Mathf.Max(0f, _punch[i] - dt);
             _duck = Mathf.Max(0f, _duck - dt);
             _wobble = Mathf.Max(0f, _wobble - dt);
             if (_cheer > 0f) _cheer -= dt;
-            // The punch: out fast, held a moment, back slower.
-            float since = PunchTime - _punch;
-            float punch = _punch > 0f ? Mathf.Clamp01(since / PunchReach) * (1f - Mathf.SmoothStep(0f, 1f, (since - 0.34f) / (PunchTime - 0.34f))) : 0f;
+            // Leaning into whichever punch is out.
+            float punchLean = 0f;
+            for (int i = 0; i < _arms.Length; i++) punchLean -= _arms[i].Side * PunchCurve(_punch[i]);
             float duck = Bell(_duck, DuckTime);
 
             // The machine does what the pilot does, bigger.
@@ -294,7 +312,7 @@ namespace SpaceJump.View
             float drift = _flying ? Mathf.Sin(time * 1.3f) * 0.1f : 0f;
             float lean = _wobble > 0f ? Mathf.Sin(_wobble * 22f) * 11f * (_wobble / 0.9f) : 0f;
             transform.localPosition = new Vector3(0f, _lift + drift, 0f);
-            transform.localEulerAngles = new Vector3(0f, 225f, lean + punch * 6f + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f)); // leaning into the punch
+            transform.localEulerAngles = new Vector3(0f, 225f, lean + punchLean * 6f + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f));
             _body.localPosition = new Vector3(0f, -_crouch, 0f);
 
             // Legs: folding for a squat (the body comes down by as much, so the feet stay where
@@ -321,15 +339,16 @@ namespace SpaceJump.View
             bool cheering = _cheer > 0f;
             _armUp = Mathf.MoveTowards(_armUp, handUp || cheering ? 1f : 0f, dt * 6f);
             float wave = handUp ? Mathf.Sin(time * 10f) * 8f : 0f;
-            foreach (Arm arm in _arms)
+            for (int i = 0; i < _arms.Length; i++)
             {
+                Arm arm = _arms[i];
                 bool raised = arm.Side > 0f || cheering; // the same side as the astronaut's raised hand
                 float rest = 9f + 26f * air + Mathf.Sin(time * 1.1f + arm.Side) * 2f;
                 float up = Mathf.Lerp(rest, 158f + wave, raised ? _armUp : 0f);
                 float bend = Mathf.Lerp(-16f, 0f, raised ? _armUp : 0f);
                 float elbow = Mathf.Lerp(-6f, 12f, raised ? _armUp : 0f);
-                // The fist on the meteor's side goes straight out, arm level and locked.
-                float p = arm.Side < 0f ? punch : 0f;
+                // A punching fist goes straight out, arm level and locked.
+                float p = PunchCurve(_punch[i]);
                 up = Mathf.Lerp(up, 91f, p);
                 arm.Upper.localEulerAngles = new Vector3(0f, 0f, arm.Side * up);
                 arm.Fore.localEulerAngles = new Vector3(bend * (1f - p), 0f, arm.Side * elbow * (1f - p));

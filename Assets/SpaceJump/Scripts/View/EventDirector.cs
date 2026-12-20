@@ -73,6 +73,7 @@ namespace SpaceJump.View
                 case LevelEventType.BeatGroup:
                     _beatGroup = e;
                     _flow.Audio.SetDrums(true);
+                    actor = MeteorShowerActor.Create(_stage, e, _mecha);
                     break;
             }
             if (actor != null) _actors[e] = actor;
@@ -93,7 +94,7 @@ namespace SpaceJump.View
                 _astronaut.Cheer();
                 Build.Burst(_astronaut.HeadPosition + Vector3.up * 0.5f, Palette.Glow, 22);
                 // The machine finishes the move the pilot started, so the near miss can be seen.
-                if (e.Type == LevelEventType.Meteor) _mecha.Punch();
+                if (e.Type == LevelEventType.Meteor) _mecha.Punch(1f);
                 else if (e.Type == LevelEventType.Satellite) _mecha.Duck();
                 else _mecha.Cheer();
                 if (e.Type == LevelEventType.Alien) _rescued++;
@@ -120,6 +121,9 @@ namespace SpaceJump.View
         {
             _flow.Audio.Play(Sfx.BeatHit, 0.8f);
             Build.Burst(_mecha.Cockpit.position + Vector3.up * 0.15f, Palette.Glow, 10, 1.8f, 0.09f);
+            // On the beat: the fist on that beat's side goes out and its meteor is smashed.
+            _mecha.Punch(MeteorShowerActor.SideOf(beat));
+            if (_actors.TryGetValue(e, out EventActor actor) && actor is MeteorShowerActor shower) shower.Hit(beat, _flow.LevelTime);
         }
 
         void OnMonsterProgress(ActiveEvent e)
@@ -303,7 +307,7 @@ namespace SpaceJump.View
                 {
                     // It flies on into the fist that is coming out to meet it, and breaks there.
                     if (_smashed) return;
-                    transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint, Mathf.Clamp01(t / MechaView.PunchReach));
+                    transform.position = Vector3.Lerp(ResolvedPos, _mecha.PunchPoint(1f), Mathf.Clamp01(t / MechaView.PunchReach));
                     if (t >= MechaView.PunchReach) Smash();
                 }
                 else
@@ -326,27 +330,211 @@ namespace SpaceJump.View
             _ball.Rotate(Vector3.Cross(SpaceView.Across, Vector3.up), speed / Radius * Mathf.Rad2Deg * Time.deltaTime, Space.World);
         }
 
-        // The rock goes to pieces: shards thrown back the way it came, sparks, and a thump.
         void Smash()
         {
             _smashed = true;
-            Vector3 at = transform.position;
             _ball.gameObject.SetActive(false);
             _trail.emitting = false;
-            for (int i = 0; i < 11; i++)
+            Shatter(_stage, transform.position, SpaceView.Across, 11, 1f);
+        }
+
+        /// <summary>
+        /// A rock goes to pieces: shards thrown the way it came from (away), sparks, and a thump.
+        /// </summary>
+        public static void Shatter(Transform stage, Vector3 at, Vector3 away, int pieces, float size)
+        {
+            for (int i = 0; i < pieces; i++)
             {
                 Vector3 euler = new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f));
-                Transform shard = Build.Model(Shapes[Random.Range(0, Shapes.Length)], _stage, at + Random.insideUnitSphere * 0.45f, Random.Range(0.6f, 1.3f), euler);
+                Transform shard = Build.Model(Shapes[Random.Range(0, Shapes.Length)], stage, at + Random.insideUnitSphere * 0.45f * size, Random.Range(0.6f, 1.3f) * size, euler);
                 // Away from the fist, fanned out up and down and a little toward and away from the camera.
-                Vector3 dir = SpaceView.Across * Random.Range(0.5f, 1.6f) + Vector3.up * Random.Range(-1f, 1.3f)
-                    + Vector3.Cross(SpaceView.Across, Vector3.up) * Random.Range(-0.7f, 0.7f);
+                Vector3 dir = away * Random.Range(0.5f, 1.6f) + Vector3.up * Random.Range(-1f, 1.3f)
+                    + Vector3.Cross(away, Vector3.up) * Random.Range(-0.7f, 0.7f);
                 shard.gameObject.AddComponent<Shard>().Throw(dir.normalized * Random.Range(4.5f, 9f));
             }
-            Build.Burst(at, Palette.Glow, 60, 8f, 0.34f);
-            Build.Burst(at, Palette.Copper, 34, 5f, 0.2f);
-            Build.Burst(at, Palette.MeteorRock, 30, 4f, 0.24f);
+            Build.Burst(at, Palette.Glow, Mathf.RoundToInt(60 * size), 8f, 0.34f * size);
+            Build.Burst(at, Palette.Copper, Mathf.RoundToInt(34 * size), 5f, 0.2f);
+            Build.Burst(at, Palette.MeteorRock, Mathf.RoundToInt(30 * size), 4f, 0.24f);
             var shake = FindAnyObjectByType<Unity.Cinemachine.CinemachineImpulseSource>();
-            if (shake != null) shake.GenerateImpulse(SpaceView.Across * 0.16f);
+            if (shake != null) shake.GenerateImpulse(away * 0.16f * size);
+        }
+    }
+
+    /// <summary>
+    /// A meteor shower to the music: one meteor a beat, from the right and the left in turn,
+    /// each timed to reach the target ring on its side exactly on its beat. Jump on the beat and
+    /// the mecha throws the fist on that side and smashes it; miss the beat and that meteor
+    /// knocks on the mecha's shoulder and tumbles away.
+    /// </summary>
+    public sealed class MeteorShowerActor : EventActor
+    {
+        const float Start = 13f;         // off the side of the screen
+        const float Reach = 6.1f;        // as far out as a fist reaches: each meteor is here on its beat
+        const float Shoulder = 3.9f;
+        const float Size = 1.7f;
+        const int BeatsAhead = 4;        // how long before its beat a meteor comes into view
+        const float Tolerance = 0.22f;   // after this long past its beat, it has been missed
+        static readonly string[] Shapes = { "MeteorA", "MeteorB", "MeteorC" };
+
+        enum State { Waiting, Flying, Punched, Missed, Gone }
+
+        sealed class Rock
+        {
+            public Transform T, Ball;
+            public TrailRenderer Trail;
+            public State State;
+            public double At;           // when it was punched or missed
+            public Vector3 From;
+            public float Side, Bob;
+        }
+
+        Rock[] _rocks;
+        MechaView _mecha;
+        Transform _stage;
+        readonly LineRenderer[] _targets = new LineRenderer[2];
+
+        /// <summary>Which side of the screen a beat's meteor comes from: right first, then left, in turn.</summary>
+        public static float SideOf(int beat) { return beat % 2 == 0 ? 1f : -1f; }
+
+        public static MeteorShowerActor Create(Transform stage, ActiveEvent e, MechaView mecha)
+        {
+            MeteorShowerActor a = Make<MeteorShowerActor>(stage, "MeteorShower", e);
+            a._mecha = mecha;
+            a._stage = stage;
+            a._rocks = new Rock[e.BeatHit.Length];
+            for (int i = 0; i < a._rocks.Length; i++)
+            {
+                var rock = new Rock { Side = SideOf(i), Bob = Random.Range(0f, 6.28f) };
+                rock.T = Build.Group("Rock" + i, a.transform);
+                rock.Ball = Build.Model(Shapes[i % Shapes.Length], rock.T, Vector3.zero, Size, new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f));
+                var trail = rock.T.gameObject.AddComponent<TrailRenderer>();
+                trail.sharedMaterial = Mats.Get("GlowFx");
+                trail.time = 0.32f;
+                trail.minVertexDistance = 0.08f;
+                trail.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f));
+                var gradient = new Gradient();
+                gradient.SetKeys(
+                    new[] { new GradientColorKey(Palette.Glow, 0f), new GradientColorKey(Palette.Copper, 0.35f), new GradientColorKey(Palette.CopperDark, 1f) },
+                    new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0.5f, 0.4f), new GradientAlphaKey(0f, 1f) });
+                trail.colorGradient = gradient;
+                trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                trail.receiveShadows = false;
+                rock.Trail = trail;
+                rock.T.gameObject.SetActive(false);
+                a._rocks[i] = rock;
+            }
+
+            // A target ring out at each fist's reach: a meteor is on its beat when it is in the ring.
+            for (int k = 0; k < 2; k++)
+            {
+                LineRenderer ring = Build.Ring("Target", a.transform, "GlowFx", 1f, 0.09f);
+                ring.transform.rotation = Quaternion.FromToRotation(Vector3.up, SpaceView.TowardCamera);
+                a._targets[k] = ring;
+            }
+            return a;
+        }
+
+        /// <summary>The beat was hit: its meteor flies into the fist and is smashed.</summary>
+        public void Hit(int beat, double now)
+        {
+            if (beat < 0 || beat >= _rocks.Length) return;
+            Rock rock = _rocks[beat];
+            if (rock.State == State.Punched || rock.State == State.Gone) return;
+            rock.T.gameObject.SetActive(true);
+            rock.State = State.Punched;
+            rock.At = now;
+            rock.From = rock.T.position;
+        }
+
+        public override void Tick(double now)
+        {
+            double interval = Event.BeatInterval;
+            float speed = (Start - Reach) / (float)(BeatsAhead * interval);
+            for (int i = 0; i < _rocks.Length; i++)
+            {
+                Rock rock = _rocks[i];
+                double beatTime = Event.FirstBeatTime + i * interval;
+                switch (rock.State)
+                {
+                    case State.Waiting:
+                        if (now < beatTime - BeatsAhead * interval) break;
+                        rock.State = State.Flying;
+                        rock.T.gameObject.SetActive(true);
+                        rock.T.position = Place(rock, Start);
+                        rock.Trail.Clear();
+                        goto case State.Flying;
+                    case State.Flying:
+                        rock.T.position = Place(rock, Reach + speed * (float)(beatTime - now));
+                        if (now > beatTime + Tolerance)
+                        {
+                            rock.State = State.Missed;
+                            rock.At = now;
+                            rock.From = rock.T.position;
+                        }
+                        break;
+                    case State.Punched:
+                    {
+                        float t = (float)(now - rock.At);
+                        rock.T.position = Vector3.Lerp(rock.From, _mecha.PunchPoint(rock.Side), Mathf.Clamp01(t / MechaView.PunchReach));
+                        if (t >= MechaView.PunchReach)
+                        {
+                            rock.State = State.Gone;
+                            rock.Ball.gameObject.SetActive(false);
+                            rock.Trail.emitting = false;
+                            MeteorActor.Shatter(_stage, rock.T.position, SpaceView.Across * rock.Side, 6, 0.7f);
+                        }
+                        break;
+                    }
+                    case State.Missed:
+                    {
+                        // On to knock on the shoulder, then tumbling off the way it came.
+                        float t = (float)(now - rock.At);
+                        const float hit = 0.2f;
+                        Vector3 shoulder = SpaceView.Beside(rock.Side * Shoulder, StageView.MeteorHeight);
+                        if (t < hit) rock.T.position = Vector3.Lerp(rock.From, shoulder, t / hit);
+                        else
+                        {
+                            float b = t - hit;
+                            rock.T.position = shoulder + SpaceView.Across * (rock.Side * 4.5f * b) + Vector3.up * (2.6f * b - 4f * b * b);
+                            rock.T.localScale = Vector3.one * Mathf.Clamp01(1f - b * 1.3f);
+                            if (b > 0.8f)
+                            {
+                                rock.State = State.Gone;
+                                rock.T.gameObject.SetActive(false);
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (rock.State == State.Flying || rock.State == State.Missed)
+                    rock.Ball.Rotate(Vector3.Cross(SpaceView.Across, Vector3.up), -rock.Side * 260f * Time.deltaTime, Space.World);
+            }
+
+            // The rings pulse with the music and brighten as their meteor arrives.
+            for (int k = 0; k < 2; k++)
+            {
+                float side = k == 0 ? 1f : -1f;
+                float until = 99f;
+                for (int i = 0; i < _rocks.Length; i++)
+                {
+                    if (_rocks[i].Side != side || _rocks[i].State != State.Flying) continue;
+                    until = Mathf.Min(until, Mathf.Abs((float)(Event.FirstBeatTime + i * interval - now)));
+                }
+                float near = 1f - Mathf.Clamp01(until / (float)(interval * 2.0));
+                LineRenderer ring = _targets[k];
+                ring.gameObject.SetActive(!Resolved);
+                ring.transform.position = _mecha.PunchPoint(side);
+                ring.transform.localScale = Vector3.one * Mathf.Lerp(1.5f, 1.05f, near);
+                Color c = Palette.WithAlpha(near > 0.85f ? Palette.Glow : Palette.Copper, Mathf.Lerp(0.3f, 1f, near));
+                ring.startColor = c;
+                ring.endColor = c;
+            }
+        }
+
+        Vector3 Place(Rock rock, float across)
+        {
+            float wobble = Mathf.Sin(Time.time * 3f + rock.Bob) * 0.12f;
+            return SpaceView.Beside(rock.Side * across, StageView.MeteorHeight + wobble);
         }
     }
 

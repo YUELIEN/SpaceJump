@@ -504,7 +504,7 @@ namespace SpaceJump.UI
                 case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "擊碎隕石"); break;
                 case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
                 case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "幫飛碟上的外星朋友降落"); break;
-                case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著跳！", "光圈碰到腳就跳"); break;
+                case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著節拍跳！", "隕石進光圈就跳，擊碎它"); break;
                 case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把黑洞怪跳小"); break;
             }
         }
