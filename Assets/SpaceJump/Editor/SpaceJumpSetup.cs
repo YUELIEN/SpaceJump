@@ -34,6 +34,7 @@ namespace SpaceJump.EditorTools
             Cubemap reflection = BuildReflection();
             VolumeProfile profile = BuildVolumeProfile();
             BuildScene(reflection, profile);
+            BuildPencilPass();
             ApplyProjectSettings();
             AssetDatabase.SaveAssets();
             Debug.Log("SpaceJump setup done.");
@@ -344,6 +345,67 @@ namespace SpaceJump.EditorTools
             vcam.Lens = lens;
             vcam.Priority = priority;
             return vcam;
+        }
+
+        // ── Hand-drawn layer ─────────────────────────────────────────────
+
+        /// <summary>
+        /// Adds the pencil outline and hatching as a full-screen pass on the desktop renderer.
+        /// It needs the depth and normals textures, and runs before bloom so the lines stay crisp.
+        /// </summary>
+        static void BuildPencilPass()
+        {
+            const string featureName = "PencilOutline";
+            string materialPath = ArtDir + "/PencilOutline.mat";
+            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>(ArtDir + "/Shaders/PencilOutline.shader");
+            if (shader == null) throw new System.Exception("PencilOutline shader is missing.");
+            var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (material == null)
+            {
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, materialPath);
+            }
+            else
+            {
+                material.shader = shader;
+            }
+            material.SetColor("_LineColor", Palette.Pencil);
+            EditorUtility.SetDirty(material);
+
+            const string rendererPath = "Assets/Settings/PC_Renderer.asset";
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (renderer == null) throw new System.Exception("Renderer not found: " + rendererPath);
+
+            FullScreenPassRendererFeature feature = null;
+            foreach (ScriptableRendererFeature f in renderer.rendererFeatures)
+                if (f is FullScreenPassRendererFeature full && f.name == featureName) feature = full;
+
+            if (feature == null)
+            {
+                feature = ScriptableObject.CreateInstance<FullScreenPassRendererFeature>();
+                feature.name = featureName;
+                AssetDatabase.AddObjectToAsset(feature, renderer);
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out string _, out long localId);
+
+                // The renderer keeps the feature list and a parallel list of file ids.
+                var so = new SerializedObject(renderer);
+                SerializedProperty list = so.FindProperty("m_RendererFeatures");
+                SerializedProperty map = so.FindProperty("m_RendererFeatureMap");
+                list.arraySize++;
+                list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = feature;
+                map.arraySize++;
+                map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            feature.passMaterial = material;
+            feature.passIndex = 0;
+            feature.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.BeforeRenderingPostProcessing;
+            feature.fetchColorBuffer = true;
+            feature.requirements = ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal;
+            feature.SetActive(true);
+            EditorUtility.SetDirty(feature);
+            EditorUtility.SetDirty(renderer);
         }
 
         // ── Project settings ─────────────────────────────────────────────
