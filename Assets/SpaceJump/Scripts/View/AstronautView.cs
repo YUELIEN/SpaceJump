@@ -22,6 +22,8 @@ namespace SpaceJump.View
 
         MotionDetector _detector;
         Transform _body;      // everything above the feet; squashes for squats and landings
+        Transform _feet;      // the boots: they leave the ground with the legs, but never squash
+        Transform _bootL, _bootR;
         Transform _armL, _armR;
         Transform _orb;
         TrailRenderer _trail;
@@ -76,9 +78,11 @@ namespace SpaceJump.View
         void BuildModel()
         {
             Transform root = transform;
-            // Feet stay on the ground; the body squashes above them.
-            Build.Part(PrimitiveType.Sphere, "BootL", root, "StoneDark", new Vector3(-0.13f, 0.07f, 0.03f), new Vector3(0.2f, 0.14f, 0.27f));
-            Build.Part(PrimitiveType.Sphere, "BootR", root, "StoneDark", new Vector3(0.13f, 0.07f, 0.03f), new Vector3(0.2f, 0.14f, 0.27f));
+            // The boots go up with the legs in a jump; in a squat they stay put and the body
+            // squashes above them.
+            _feet = Build.Group("Feet", root);
+            _bootL = Build.Part(PrimitiveType.Sphere, "BootL", _feet, "StoneDark", new Vector3(-0.13f, 0.07f, 0.03f), new Vector3(0.2f, 0.14f, 0.27f));
+            _bootR = Build.Part(PrimitiveType.Sphere, "BootR", _feet, "StoneDark", new Vector3(0.13f, 0.07f, 0.03f), new Vector3(0.2f, 0.14f, 0.27f));
 
             _body = Build.Group("Body", root);
             Build.Part(PrimitiveType.Capsule, "LegL", _body, "Suit", new Vector3(-0.13f, 0.26f, 0f), new Vector3(0.17f, 0.17f, 0.17f), new Vector3(0f, 0f, -4f));
@@ -179,6 +183,11 @@ namespace SpaceJump.View
 
             _body.localPosition = new Vector3(0f, lift, 0f);
             _body.localScale = new Vector3(xzScale, yScale, xzScale);
+            // The boots stay on the ends of the legs, toes pointing down while in the air.
+            _feet.localPosition = new Vector3(0f, lift, 0f);
+            _feet.localScale = new Vector3(xzScale, 1f, xzScale);
+            float toes = 24f * Mathf.Clamp01(lift / (0.5f * Mathf.Max(0.01f, JumpGain)));
+            _bootL.localEulerAngles = _bootR.localEulerAngles = new Vector3(toes, 0f, 0f);
 
             // Arms: down by default, one up to wave, both out in the air.
             _armUp = Mathf.MoveTowards(_armUp, handUp || _cheer > 0f ? 1f : 0f, dt * 7f);
