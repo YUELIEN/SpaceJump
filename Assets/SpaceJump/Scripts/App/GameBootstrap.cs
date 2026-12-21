@@ -20,10 +20,12 @@ namespace SpaceJump
         public KeyboardPoseSource Keyboard { get; private set; }
         public AstronautView Astronaut { get; private set; }
         public MechaView Mecha { get; private set; }
-        public bool UsingCamera { get; private set; }
-        public bool CameraAvailable => WebCamTexture.devices.Length > 0;
+        /// <summary>True when the skipping rope is the input, false for the keyboard stand-in.</summary>
+        public bool UsingRope { get; private set; }
+        /// <summary>The rope needs its helper program, which is built for Windows.</summary>
+        public bool RopeAvailable => RopeLink.Available;
 
-        MediaPipePoseSource _camera;
+        RopePoseSource _rope;
         const float PilotSize = 1.3f;
 
         CinemachineImpulseSource _shake;
@@ -62,8 +64,8 @@ namespace SpaceJump
             Mecha.Harness(Astronaut.HandL, Astronaut.HandR);
             SpaceView.Create(stage, Flow, Mecha, Astronaut);
             EventDirector.Create(stage, Flow, Astronaut, Mecha);
-            UsingCamera = false;
-            if (!Flow.Save.settings.use_keyboard && CameraAvailable) SwitchSource(true);
+            UsingRope = false;
+            if (!Flow.Save.settings.use_keyboard && RopeAvailable) SwitchSource(true);
             Hud.Create(Flow, this);
 
             _shake = FindAnyObjectByType<CinemachineImpulseSource>();
@@ -81,38 +83,26 @@ namespace SpaceJump
             if (Flow != null && Flow.Detector != null) Flow.Detector.MotionDetected -= OnMotion;
         }
 
-        /// <summary>Choose between the camera and the keyboard stand-in, and remember the choice.</summary>
-        public void SetUseCamera(bool useCamera)
+        /// <summary>Choose between the rope and the keyboard stand-in, and remember the choice.</summary>
+        public void SetUseRope(bool useRope)
         {
-            SwitchSource(useCamera && CameraAvailable);
-            Flow.Save.settings.use_keyboard = !UsingCamera;
+            SwitchSource(useRope && RopeAvailable);
+            Flow.Save.settings.use_keyboard = !UsingRope;
             Data.SaveService.Save(Flow.Save);
         }
 
-        public int CameraCount => WebCamTexture.devices.Length;
-
-        /// <summary>Try the next camera (for when the wrong one, or a broken one, was picked).</summary>
-        public void NextCamera()
+        void SwitchSource(bool useRope)
         {
-            if (!UsingCamera || _camera == null) return;
-            _camera.NextDevice();
-            Flow.Save.settings.camera_device = _camera.DeviceName;
-            Data.SaveService.Save(Flow.Save);
-        }
-
-        void SwitchSource(bool useCamera)
-        {
-            if (useCamera)
+            if (useRope)
             {
-                if (_camera == null) _camera = new GameObject("CameraPoseSource").AddComponent<MediaPipePoseSource>();
-                _camera.DeviceName = Flow.Save.settings.camera_device;
-                Flow.SetSource(_camera);
+                if (_rope == null) _rope = new GameObject("RopePoseSource").AddComponent<RopePoseSource>();
+                Flow.SetSource(_rope);
             }
             else
             {
-                Flow.SetSource(Keyboard);
+                Flow.SetSource(Keyboard);   // leaving the rope's source lets the rope go
             }
-            UsingCamera = useCamera;
+            UsingRope = useRope;
         }
 
         // The home screen uses the wider view; starting a run zooms in to the play view.

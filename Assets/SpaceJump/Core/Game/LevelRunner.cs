@@ -4,13 +4,6 @@ using SpaceJump.Motion;
 
 namespace SpaceJump.Game
 {
-    /// <summary>What the level needs to know about the player right now.</summary>
-    public interface IMotionState
-    {
-        bool IsSquatting { get; }
-        bool IsHandRaised { get; }
-    }
-
     /// <summary>One event while it is on stage.</summary>
     public sealed class ActiveEvent
     {
@@ -34,32 +27,41 @@ namespace SpaceJump.Game
         public double BeatInterval;
         public bool[] BeatHit;
         public int BeatsHit;
+        /// <summary>How many of them there is time for: all of BeatHit, or fewer for a slow skipper.</summary>
+        public int Beats;
+        /// <summary>The level time the group is over by, whatever the speed.</summary>
+        public double BeatDeadline;
 
-        // Black hole monster
+        // Jumps counted and jumps needed. The monster: in all. The alien friend and the ring:
+        // in the run going on now. The lock: of the number being jumped now.
         public int Progress;
         public int Target;
+        /// <summary>The level time of the latest jump counted for this event.</summary>
+        public double LastJump = double.NegativeInfinity;
 
-        // Dust storm and ring dive: how long it has been kept up, and how long it takes.
+        // Dust storm: how long it has been stood still for, and how long it takes.
         public double Held;
         public double HoldNeeded;
         /// <summary>Dust storm: the level time the standing still began again.</summary>
         public double StillSince;
 
-        // Combo
-        public ComboMove[] Moves;
-        public int MovesDone;
+        // The lock's code, and how many of its numbers are done.
+        public int[] Code;
+        public int CodeDone;
     }
 
     /// <summary>
     /// Runs a level timeline. Pure logic: call Tick with the level time, pass in motion events,
     /// and listen to the events to draw things.
+    ///
+    /// Everything is done with a skipping rope, which only says "a jump": jump at the right
+    /// moment, jump in a run, jump a number of times, or do not jump.
     /// </summary>
     public sealed class LevelRunner
     {
         readonly LevelDefinition _level;
         readonly GameRules _rules;
         readonly ScoreKeeper _score;
-        readonly IMotionState _motion;
         readonly List<LevelEventDef> _timeline;
         readonly List<ActiveEvent> _active = new List<ActiveEvent>();
         readonly Dictionary<LevelEventType, int> _seen = new Dictionary<LevelEventType, int>();
@@ -77,8 +79,12 @@ namespace SpaceJump.Game
         /// <summary>A beat was hit: the event and the beat index.</summary>
         public event Action<ActiveEvent, int> BeatHit;
         public event Action<ActiveEvent> MonsterProgress;
-        /// <summary>A move of a combo was done.</summary>
+        /// <summary>A number of a lock's code was jumped and stood on.</summary>
         public event Action<ActiveEvent> ComboStep;
+        /// <summary>A jump was counted in a run (alien friend, ring) or for a lock's number.</summary>
+        public event Action<ActiveEvent> RunStep;
+        /// <summary>A run was broken, or a lock's number jumped wrong: its count starts again.</summary>
+        public event Action<ActiveEvent> RunBroken;
         /// <summary>The player moved in a dust storm: the standing still starts again.</summary>
         public event Action<ActiveEvent> StillBroken;
         /// <summary>A counted jump and the points it gave.</summary>
@@ -111,12 +117,15 @@ namespace SpaceJump.Game
         public double LastResolveTime { get; private set; }
         public ScoreKeeper Score => _score;
 
-        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, IMotionState motion, int seed = 0)
+        // Level times of the last few take-offs, for the speed being skipped at.
+        readonly List<double> _takeOffs = new List<double>();
+        readonly List<double> _gaps = new List<double>();
+
+        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, int seed = 0)
         {
             _level = level ?? throw new ArgumentNullException(nameof(level));
             _rules = rules ?? throw new ArgumentNullException(nameof(rules));
             _score = score ?? throw new ArgumentNullException(nameof(score));
-            _motion = motion;
             _timeline = new List<LevelEventDef>(level.events);
             _timeline.Sort((a, b) => a.time.CompareTo(b.time));
             _score.EventsTotal = _timeline.Count;
@@ -191,36 +200,47 @@ namespace SpaceJump.Game
                 switch (e.Type)
                 {
                     case LevelEventType.Satellite:
-                        if (levelTime >= e.WindowStart && _motion != null && _motion.IsSquatting) { Resolve(e, true); continue; }
+                        // Nobody jumped while it went over: it has passed.
+                        if (levelTime > e.WindowEnd) { Resolve(e, true); continue; }
                         break;
                     case LevelEventType.Alien:
-                        if (levelTime >= e.WindowStart && _motion != null && _motion.IsHandRaised) { Resolve(e, true); continue; }
+                    case LevelEventType.RingDive:
+                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
+                        // Too long since the last jump: the run is broken and starts again.
+                        if (e.Progress > 0 && levelTime - e.LastJump > _rules.runGap)
+                        {
+                            e.Progress = 0;
+                            RunBroken?.Invoke(e);
+                        }
                         break;
                     case LevelEventType.BeatGroup:
                         if (levelTime > e.WindowEnd)
                         {
-                            int need = (int)Math.Ceiling(e.BeatHit.Length * _rules.beatGroupPass - 1e-6);
+                            int need = (int)Math.Ceiling(e.Beats * _rules.beatGroupPass - 1e-6);
                             Resolve(e, e.BeatsHit >= need);
                             continue;
                         }
                         break;
                     case LevelEventType.Sandstorm:
                         if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
-                        if (_motion != null && _motion.IsSquatting) BreakStill(e, levelTime);
                         e.Held = Math.Min(e.HoldNeeded, levelTime - e.StillSince);
                         if (e.Held >= e.HoldNeeded) { Resolve(e, true); continue; }
                         break;
-                    case LevelEventType.RingDive:
-                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
-                        if (_motion != null && _motion.IsSquatting) e.Held = Math.Min(e.HoldNeeded, e.Held + dt);
-                        if (e.Held >= e.HoldNeeded) { Resolve(e, true); continue; }
-                        break;
                     case LevelEventType.Combo:
-                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd || _motion == null) break;
-                        if ((e.Moves[e.MovesDone] == ComboMove.Squat && _motion.IsSquatting)
-                            || (e.Moves[e.MovesDone] == ComboMove.Hand && _motion.IsHandRaised))
+                        if (levelTime < e.WindowStart || levelTime > e.WindowEnd) break;
+                        // Standing after some jumps ends the number: right, and the next one is
+                        // up; wrong, and this one is jumped again.
+                        if (e.Progress > 0 && levelTime - e.LastJump >= _rules.comboPause)
                         {
-                            if (StepCombo(e)) continue;
+                            if (e.Progress == e.Target)
+                            {
+                                if (StepCombo(e)) continue;
+                            }
+                            else
+                            {
+                                e.Progress = 0;
+                                RunBroken?.Invoke(e);
+                            }
                         }
                         break;
                 }
@@ -241,10 +261,16 @@ namespace SpaceJump.Game
             switch (type)
             {
                 case MotionType.JumpStart:
-                    foreach (ActiveEvent e in _active)
+                    _takeOffs.Add(levelTime);
+                    if (_takeOffs.Count > 8) _takeOffs.RemoveAt(0);
+                    for (int i = _active.Count - 1; i >= 0; i--)
                     {
+                        ActiveEvent e = _active[i];
                         if (e.Type == LevelEventType.BeatGroup) JudgeBeat(e, levelTime);
                         else if (e.Type == LevelEventType.Sandstorm) BreakStill(e, levelTime);
+                        // A jump under the satellite: it hits.
+                        else if (e.Type == LevelEventType.Satellite && !e.Resolved
+                            && levelTime >= e.WindowStart + _rules.stopGrace && levelTime <= e.WindowEnd) Resolve(e, false);
                     }
                     foreach (ActiveEvent e in _active)
                     {
@@ -269,17 +295,21 @@ namespace SpaceJump.Game
                             if (e.Progress >= e.Target) Resolve(e, true);
                         }
                         else if (e.Type == LevelEventType.Sandstorm) BreakStill(e, levelTime);
-                        else if (e.Type == LevelEventType.Combo && InWindow(e, levelTime) && e.Moves[e.MovesDone] == ComboMove.Jump)
-                            StepCombo(e);
+                        else if ((e.Type == LevelEventType.Alien || e.Type == LevelEventType.RingDive) && InWindow(e, levelTime))
+                        {
+                            e.Progress++;
+                            e.LastJump = levelTime;
+                            RunStep?.Invoke(e);
+                            if (e.Progress >= e.Target) Resolve(e, true);
+                        }
+                        else if (e.Type == LevelEventType.Combo && InWindow(e, levelTime))
+                        {
+                            // One too many is not known to be wrong until the standing after it.
+                            e.Progress++;
+                            e.LastJump = levelTime;
+                            RunStep?.Invoke(e);
+                        }
                     }
-                    break;
-
-                case MotionType.SquatHold:
-                    ResolveFirst(LevelEventType.Satellite, levelTime);
-                    break;
-
-                case MotionType.HandRaise:
-                    ResolveFirst(LevelEventType.Alien, levelTime);
                     break;
             }
         }
@@ -304,12 +334,13 @@ namespace SpaceJump.Game
                 case LevelEventType.RingDive:
                     e.WindowStart = def.time + _rules.ringLead;
                     e.WindowEnd = e.WindowStart + _rules.ringWindow;
-                    e.HoldNeeded = _rules.ringSeconds;
+                    e.Target = Math.Max(1, _rules.ringJumps);
                     break;
                 case LevelEventType.Combo:
-                    e.WindowStart = def.time;
-                    e.WindowEnd = def.time + _rules.comboWindow;
-                    e.Moves = LevelDefinition.MovesOf(def.amount);
+                    e.WindowStart = def.time + _rules.comboLead;
+                    e.WindowEnd = e.WindowStart + _rules.comboWindow;
+                    e.Code = LevelDefinition.CodeOf(def.amount);
+                    e.Target = e.Code[0];
                     break;
                 case LevelEventType.Meteor:
                     e.WindowStart = def.time + _rules.meteorWindowStart;
@@ -322,18 +353,29 @@ namespace SpaceJump.Game
                 case LevelEventType.Alien:
                     e.WindowStart = def.time;
                     e.WindowEnd = def.time + _rules.alienWindow;
+                    e.Target = Math.Max(1, _rules.alienJumps);
                     break;
                 case LevelEventType.BeatGroup:
                 {
-                    // Snap to the music's beat grid, which starts at level time 0.
-                    double interval = _level.BeatInterval;
-                    double start = Math.Round(def.time / interval) * interval;
+                    // To the music, whose beats start at level time 0, until the skipper's own
+                    // speed is known: the time the group has is what it takes to the music.
+                    double music = _level.BeatInterval;
+                    double start = Math.Round(def.time / music) * music;
+                    double every = music * Math.Max(1, _rules.beatEvery);
                     e.StartTime = start;
-                    e.BeatInterval = interval * Math.Max(1, _rules.beatEvery);
-                    e.FirstBeatTime = start + _rules.beatLeadIn * interval;
                     e.BeatHit = new bool[Math.Max(1, _rules.beatGroupBeats)];
-                    e.WindowStart = e.FirstBeatTime - BeatTolerance(e);
-                    e.WindowEnd = e.FirstBeatTime + (e.BeatHit.Length - 1) * e.BeatInterval + BeatTolerance(e);
+                    e.BeatInterval = every;
+                    e.FirstBeatTime = start + _rules.beatLeadIn * music;
+                    e.BeatDeadline = e.FirstBeatTime + (e.BeatHit.Length - 1 + _rules.beatSlack) * every;
+                    // Already skipping: they come at that speed, in step with the jumps being made.
+                    double? tempo = Tempo(_time);
+                    if (tempo.HasValue)
+                    {
+                        double last = _takeOffs[_takeOffs.Count - 1] - _rules.beatLatencyOffset;
+                        e.BeatInterval = tempo.Value;
+                        e.FirstBeatTime = last + Math.Max(1.0, Math.Round((e.FirstBeatTime - last) / tempo.Value)) * tempo.Value;
+                    }
+                    FitBeats(e);
                     break;
                 }
                 case LevelEventType.BlackHoleMonster:
@@ -350,19 +392,84 @@ namespace SpaceJump.Game
         // two of them, so that each take-off can only belong to one.
         double BeatTolerance(ActiveEvent e)
         {
-            return Math.Min(_rules.beatTolerance, 0.45 * e.BeatInterval);
+            return Math.Min(_rules.beatTolerance, _rules.beatTolerancePart * e.BeatInterval);
         }
 
+        // The speed being skipped at: the middle one of the last few gaps between take-offs, if
+        // they were just now and one after another. Nothing when nobody is skipping.
+        double? Tempo(double now)
+        {
+            _gaps.Clear();
+            for (int i = _takeOffs.Count - 1; i > 0 && _gaps.Count < 4; i--)
+            {
+                if (now - _takeOffs[i] > 2.5) break;
+                double gap = _takeOffs[i] - _takeOffs[i - 1];
+                if (gap > _rules.beatSlowest * 1.25) break;    // a stop: what came before it was another run
+                if (gap >= _rules.beatFastest * 0.8) _gaps.Add(gap);
+            }
+            if (_gaps.Count < 2) return null;
+            _gaps.Sort();
+            int mid = _gaps.Count / 2;
+            double middle = _gaps.Count % 2 == 1 ? _gaps[mid] : 0.5 * (_gaps[mid - 1] + _gaps[mid]);
+            return Math.Min(_rules.beatSlowest, Math.Max(_rules.beatFastest, middle));
+        }
+
+        // How many of a group there is time for, and when the last of them is over.
+        void FitBeats(ActiveEvent e)
+        {
+            int fit = (int)Math.Floor((e.BeatDeadline - e.FirstBeatTime) / e.BeatInterval + 1e-6) + 1;
+            int least = 1;
+            for (int i = e.BeatHit.Length - 1; i >= 0; i--)
+                if (e.BeatHit[i]) { least = i + 1; break; }
+            e.Beats = Math.Max(least, Math.Min(e.BeatHit.Length, fit));
+            e.WindowStart = e.FirstBeatTime - BeatTolerance(e);
+            e.WindowEnd = e.FirstBeatTime + (e.Beats - 1) * e.BeatInterval + BeatTolerance(e);
+        }
+
+        // Put one of a group at a time, and the rest so far apart from it.
+        void Regrid(ActiveEvent e, int beat, double beatTime, double interval)
+        {
+            e.BeatInterval = interval;
+            e.FirstBeatTime = beatTime - beat * interval;
+            FitBeats(e);
+        }
+
+        // A take-off during a group. The ones still to come follow the skipper: each jump in
+        // step pulls them a little toward itself, so a speed that is not quite theirs never
+        // drifts away; a jump out of step misses, and they fall in with it from there.
         void JudgeBeat(ActiveEvent e, double levelTime)
         {
             double t = levelTime - _rules.beatLatencyOffset;
+            double? tempo = Tempo(levelTime);
             int i = (int)Math.Round((t - e.FirstBeatTime) / e.BeatInterval);
-            if (i < 0 || i >= e.BeatHit.Length || e.BeatHit[i]) return;
+            if (i < 0)
+            {
+                // Before the first: it comes at the speed being skipped, as many jumps away as it was.
+                double lead = tempo ?? e.BeatInterval;
+                Regrid(e, 0, t + Math.Max(1.0, Math.Round((e.FirstBeatTime - t) / lead)) * lead, lead);
+                return;
+            }
+            if (i >= e.Beats) return;
             double beatTime = e.FirstBeatTime + i * e.BeatInterval;
-            if (Math.Abs(t - beatTime) > BeatTolerance(e)) return;
+            double error = t - beatTime;
+            double interval = tempo.HasValue ? e.BeatInterval + (tempo.Value - e.BeatInterval) * _rules.beatFollow : e.BeatInterval;
+            if (e.BeatHit[i])
+            {
+                // One more jump for one already hit: skipping faster than they come.
+                Regrid(e, i, beatTime, interval);
+                return;
+            }
+            if (Math.Abs(error) > BeatTolerance(e))
+            {
+                // Out of step. Late: this one is lost, and the next is a jump from now. Early: it
+                // is this one that is a jump from now.
+                Regrid(e, i, error > 0 ? t : t + interval, interval);
+                return;
+            }
             e.BeatHit[i] = true;
             e.BeatsHit++;
             _score.OnBeatHit();
+            Regrid(e, i, beatTime + error * _rules.beatFollow, interval);
             BeatHit?.Invoke(e, i);
         }
 
@@ -376,26 +483,16 @@ namespace SpaceJump.Game
             if (had) StillBroken?.Invoke(e);
         }
 
-        // One move of a combo done. True when that was the last and the event is over.
+        // One number of a lock's code done. True when that was the last and the event is over.
         bool StepCombo(ActiveEvent e)
         {
-            e.MovesDone++;
+            e.CodeDone++;
+            e.Progress = 0;
+            if (e.CodeDone < e.Code.Length) e.Target = e.Code[e.CodeDone];
             ComboStep?.Invoke(e);
-            if (e.MovesDone < e.Moves.Length) return false;
+            if (e.CodeDone < e.Code.Length) return false;
             Resolve(e, true);
             return true;
-        }
-
-        void ResolveFirst(LevelEventType type, double levelTime)
-        {
-            foreach (ActiveEvent e in _active)
-            {
-                if (e.Type == type && InWindow(e, levelTime))
-                {
-                    Resolve(e, true);
-                    return;
-                }
-            }
         }
 
         static bool InWindow(ActiveEvent e, double t)

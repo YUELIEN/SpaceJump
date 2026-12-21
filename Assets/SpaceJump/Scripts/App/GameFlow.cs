@@ -29,7 +29,7 @@ namespace SpaceJump
     /// The one owner of the run's state. Screens, views and audio listen to StateChanged
     /// instead of reaching into gameplay code.
     /// </summary>
-    public sealed class GameFlow : MonoBehaviour, IMotionState
+    public sealed class GameFlow : MonoBehaviour
     {
         const float CountdownSeconds = 3f;
         const float MinBrightness = 0.12f;
@@ -52,7 +52,7 @@ namespace SpaceJump
         public event Action<int> CountdownTick;
         /// <summary>A new run was created: subscribe to Runner and Score now.</summary>
         public event Action RunCreated;
-        /// <summary>The tutorial moved to a step (0 jump, 1 squat, 2 hand), or is showing it again.</summary>
+        /// <summary>The tutorial moved to a step (0 one jump, 1 a run of jumps, 2 standing still), or is showing it again.</summary>
         public event Action<int> TutorialPrompt;
 
         public MotionDetector Detector { get; private set; }
@@ -90,13 +90,13 @@ namespace SpaceJump
         /// <summary>Every friend this run added to the picture book.</summary>
         public readonly System.Collections.Generic.List<string> LastNewAliens = new System.Collections.Generic.List<string>();
         public int TutorialStep { get; private set; }
+        /// <summary>The tutorial's run of jumps: how many so far.</summary>
+        public int TutorialRun { get; private set; }
+        /// <summary>The tutorial's standing still: seconds so far.</summary>
+        public float TutorialStill { get; private set; }
         /// <summary>The endless trip: waves cleared in the run just ended, and whether that beat the best before.</summary>
         public int LastWaves { get; private set; }
         public bool LastRunRecord { get; private set; }
-
-        // IMotionState
-        public bool IsSquatting => Detector != null && Detector.IsSquatting;
-        public bool IsHandRaised => Detector != null && Detector.IsHandRaised;
 
         IPoseSource _source;
         public IPoseSource Source => _source;
@@ -105,6 +105,7 @@ namespace SpaceJump
         int _lastCountdownNumber;
         bool _tutorialPending;
         float _tutorialTimer;
+        float _tutorialLastJump;
         readonly System.Collections.Generic.List<string> _rescued = new System.Collections.Generic.List<string>();
         readonly System.Collections.Generic.List<string> _beaten = new System.Collections.Generic.List<string>();
         bool _resumeAfterCountdown;
@@ -123,7 +124,7 @@ namespace SpaceJump
             SetSource(source);
         }
 
-        /// <summary>Swap where pose frames come from (camera or keyboard).</summary>
+        /// <summary>Swap where pose frames come from (the rope or the keyboard).</summary>
         public void SetSource(IPoseSource source)
         {
             if (_source != null)
@@ -168,14 +169,14 @@ namespace SpaceJump
         {
             if (State != FlowState.Home) return;
             Score = new ScoreKeeper(Rules);
-            Runner = new LevelRunner(Level, Rules, Score, this, Environment.TickCount);
+            Runner = new LevelRunner(Level, Rules, Score, Environment.TickCount);
             Runner.Finished += OnLevelFinished;
             Runner.EventResolved += OnEventResolved;
             _rescued.Clear();
             _beaten.Clear();
             _frozenLevelTime = 0;
             LandingTime = 0f;
-            // The first time, the three moves are taught before the level starts.
+            // The first time, the three things a rope can say are taught before the level starts.
             _tutorialPending = !Save.Level("tutorial").completed;
             TutorialStep = 0;
             RunCreated?.Invoke();
@@ -207,7 +208,7 @@ namespace SpaceJump
             return LevelDefinition.IsOpen(id, Save.IsCompleted);
         }
 
-        /// <summary>Pause from the keyboard. Tracking loss pauses by itself.</summary>
+        /// <summary>Pause from the keyboard. Losing the rope pauses by itself.</summary>
         public void Pause()
         {
             if (State != FlowState.Playing && State != FlowState.Countdown && State != FlowState.Calibrating
@@ -216,7 +217,7 @@ namespace SpaceJump
             EnterPause(PauseReason.Manual);
         }
 
-        /// <summary>Leave a manual pause: stand in place again, count down, continue.</summary>
+        /// <summary>Leave a manual pause: wait for the rope, count down, continue.</summary>
         public void Resume()
         {
             if (State != FlowState.Paused) return;
@@ -300,7 +301,20 @@ namespace SpaceJump
                     UpdateCountdown();
                     break;
                 case FlowState.Tutorial:
-                    // Nobody did the move for a while: show it again.
+                    if (TutorialStep == 1 && TutorialRun > 0 && Time.unscaledTime - _tutorialLastJump > Rules.runGap)
+                    {
+                        TutorialRun = 0;   // too long since the last jump: the run starts again
+                    }
+                    else if (TutorialStep == 2)
+                    {
+                        TutorialStill += Time.unscaledDeltaTime;
+                        if (TutorialStill >= Rules.stillSeconds)
+                        {
+                            NextTutorialStep();
+                            break;
+                        }
+                    }
+                    // Nobody did it for a while: show it again.
                     _tutorialTimer += Time.unscaledDeltaTime;
                     if (_tutorialTimer >= TutorialReplaySeconds)
                     {
@@ -335,15 +349,35 @@ namespace SpaceJump
             TutorialPrompt?.Invoke(TutorialStep);
         }
 
-        // Each step needs the move done once: jump, squat and stand up, raise a hand.
+        // The three things the levels ask for, once each: one jump, a run of jumps with no
+        // break, and standing still (which a jump starts again).
         void OnTutorialMotion(MotionType type)
         {
-            bool done = (TutorialStep == 0 && type == MotionType.JumpLand)
-                || (TutorialStep == 1 && type == MotionType.SquatDone)
-                || (TutorialStep == 2 && type == MotionType.HandRaise);
-            if (!done) return;
+            if (type != MotionType.JumpLand) return;
+            _tutorialTimer = 0f;
+            switch (TutorialStep)
+            {
+                case 0:
+                    NextTutorialStep();
+                    break;
+                case 1:
+                    TutorialRun++;
+                    _tutorialLastJump = Time.unscaledTime;
+                    if (TutorialRun >= Rules.alienJumps) NextTutorialStep();
+                    else Audio.Play(Sfx.Tick);
+                    break;
+                case 2:
+                    TutorialStill = 0f;
+                    break;
+            }
+        }
+
+        void NextTutorialStep()
+        {
             Audio.Play(Sfx.Success);
             TutorialStep++;
+            TutorialRun = 0;
+            TutorialStill = 0f;
             _tutorialTimer = 0f;
             if (TutorialStep >= TutorialSteps) FinishTutorial();
             else TutorialPrompt?.Invoke(TutorialStep);
@@ -403,8 +437,8 @@ namespace SpaceJump
                 case MotionType.TrackingLost:
                     if (State == FlowState.Playing || State == FlowState.Countdown || State == FlowState.Tutorial)
                     {
-                        // Freeze the level and ask the player to step back in and stand still.
-                        // No button needed: standing still again continues the run.
+                        // The rope has gone (asleep, out of range): freeze the level and wait
+                        // for it. No button needed: with the rope back the run continues.
                         _frozenLevelTime = LevelTime;
                         Audio.StopMusic();
                         PauseReason = PauseReason.TrackingLost;
@@ -420,7 +454,7 @@ namespace SpaceJump
             }
         }
 
-        // The friends waved in and the monsters jumped down to stars go into the picture book.
+        // The friends pulled aboard and the monsters jumped down to stars go into the picture book.
         void OnEventResolved(ActiveEvent e)
         {
             if (!e.Success) return;

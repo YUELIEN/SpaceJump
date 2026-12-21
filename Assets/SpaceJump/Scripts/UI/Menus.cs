@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace SpaceJump.UI
 {
     /// <summary>
-    /// The screens reached from the home screen: planet list, how to place the camera,
+    /// The screens reached from the home screen: planet list, how to get the rope ready,
     /// costume, alien collection and settings. A grown-up works these with the mouse.
     /// </summary>
     public sealed class Menus : MonoBehaviour
@@ -28,8 +28,7 @@ namespace SpaceJump.UI
 
         // Parts that change with the save.
         RectTransform _costumeRoot, _collectionRoot, _planetRoot;
-        TextMeshProUGUI _volumeText, _inputText, _cameraText, _clearText;
-        GameObject _nextCameraButton;
+        TextMeshProUGUI _volumeText, _inputText, _ropeText, _clearText;
         bool _clearArmed;
 
         public static Menus Create(Transform canvas, GameFlow flow, GameBootstrap boot)
@@ -66,17 +65,17 @@ namespace SpaceJump.UI
 
         string _chosen;
 
-        /// <summary>A planet was chosen: show how to place the camera first when the camera is in use.</summary>
+        /// <summary>A planet was chosen: show how to get the rope ready first when the rope is in use.</summary>
         public void Choose(string levelId)
         {
             if (!_flow.IsOpen(levelId)) return;
             _chosen = levelId;
-            if (_boot.UsingCamera && Current != Screen.Placement) Show(Screen.Placement);
+            if (_boot.UsingRope && Current != Screen.Placement) Show(Screen.Placement);
             else StartLevel();
         }
 
         /// <summary>
-        /// The Enter key: on the camera tips, go on with the planet already chosen; otherwise go to
+        /// The Enter key: on the rope tips, go on with the planet already chosen; otherwise go to
         /// the first planet not visited yet, or to the last one when all have been.
         /// </summary>
         public void ChooseDefault()
@@ -224,9 +223,9 @@ namespace SpaceJump.UI
 
         void BuildPlacement()
         {
-            Transform panel = Panel(Screen.Placement, "先把攝影機放好");
+            Transform panel = Panel(Screen.Placement, "先把跳繩準備好");
             Sprite disc = UiKit.DiscIcon();
-            string[] captions = { "攝影機放在桌上", "站在大約 2 公尺外", "清出 2 × 2 公尺的空地" };
+            string[] captions = { "打開跳繩的電源", "站在電腦附近", "清出 2 × 2 公尺的空地" };
             for (int i = 0; i < 3; i++)
             {
                 RectTransform card = Card("Tip" + i, panel, new Vector2((i - 1) * 560f, 20f), new Vector2(500f, 480f));
@@ -236,17 +235,18 @@ namespace SpaceJump.UI
                 Centered(art, new Vector2(0f, 40f), new Vector2(420f, 300f));
                 switch (i)
                 {
-                    case 0: // a camera on a table
-                        Shape(art, null, Palette.StoneDark, new Vector2(0f, -70f), new Vector2(320f, 22f));
-                        Shape(art, null, Palette.StoneDark, new Vector2(-130f, -115f), new Vector2(20f, 70f));
-                        Shape(art, null, Palette.StoneDark, new Vector2(130f, -115f), new Vector2(20f, 70f));
-                        Shape(art, null, Palette.Pencil, new Vector2(0f, -10f), new Vector2(150f, 96f));
-                        Shape(art, disc, Palette.Chrome, new Vector2(0f, -10f), new Vector2(70f, 70f));
-                        Shape(art, disc, Palette.Copper, new Vector2(52f, 22f), new Vector2(16f, 16f));
+                    case 0: // the rope's two handles, the lamp on one of them lit, and the rope hanging between
+                        for (int k = -6; k <= 6; k++)
+                            Shape(art, disc, Palette.StoneDark, new Vector2(k * 21f, -105f + 85f * (k * k / 36f)), new Vector2(14f, 14f));
+                        Shape(art, null, Palette.Pencil, new Vector2(-130f, 40f), new Vector2(46f, 150f));
+                        Shape(art, null, Palette.Pencil, new Vector2(130f, 40f), new Vector2(46f, 150f));
+                        Shape(art, disc, Palette.Glow, new Vector2(130f, 80f), new Vector2(40f, 40f));
+                        Shape(art, disc, Palette.Copper, new Vector2(130f, 80f), new Vector2(24f, 24f));
                         break;
-                    case 1: // camera on the left, a child on the right, the distance between them
-                        Shape(art, null, Palette.Pencil, new Vector2(-160f, -20f), new Vector2(70f, 50f));
-                        Shape(art, disc, Palette.Chrome, new Vector2(-135f, -20f), new Vector2(30f, 30f));
+                    case 1: // the computer on the left, a child on the right, not far apart
+                        Shape(art, null, Palette.Pencil, new Vector2(-150f, -5f), new Vector2(120f, 84f));
+                        Shape(art, null, Palette.Chrome, new Vector2(-150f, -5f), new Vector2(104f, 68f));
+                        Shape(art, null, Palette.Pencil, new Vector2(-150f, -58f), new Vector2(150f, 12f));
                         Figure(art, disc, new Vector2(150f, -20f), 1f);
                         Shape(art, null, Palette.Copper, new Vector2(-5f, -110f), new Vector2(300f, 8f));
                         Shape(art, null, Palette.Copper, new Vector2(-155f, -110f), new Vector2(8f, 34f));
@@ -259,9 +259,9 @@ namespace SpaceJump.UI
                         break;
                 }
             }
-            TextMeshProUGUI note = UiKit.Label("Note", panel, "整個人從頭到腳都要拍得到", 40f, Palette.StoneDark);
+            TextMeshProUGUI note = UiKit.Label("Note", panel, "握把的燈亮了，遊戲就會自己連上跳繩", 40f, Palette.StoneDark);
             Centered(note.rectTransform, new Vector2(0f, -290f), new Vector2(1200f, 56f));
-            Button ready = UiKit.TextButton("Ready", panel, "放好了", StartLevel, true);
+            Button ready = UiKit.TextButton("Ready", panel, "準備好了", StartLevel, true);
             UiKit.Place((RectTransform)ready.transform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(360f, 110f));
             ready.GetComponentInChildren<TextMeshProUGUI>().fontSize = 56f;
         }
@@ -414,7 +414,7 @@ namespace SpaceJump.UI
                     Centered(name.rectTransform, new Vector2(0f, -88f), new Vector2(width - 6f, 50f));
                 }
             }
-            TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "舉手救到外星朋友、把怪跳成星星，圖鑑就會多一格", 34f, Palette.StoneDark);
+            TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "連跳救到外星朋友、把怪跳成星星，圖鑑就會多一格", 34f, Palette.StoneDark);
             UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1300f, 50f));
         }
 
@@ -433,19 +433,15 @@ namespace SpaceJump.UI
             Centered((RectTransform)louder.transform, new Vector2(380f, RowY(0)), new Vector2(90f, 80f));
 
             Row(panel, 1, "怎麼玩");
-            Button input = UiKit.TextButton("Input", panel, "", () => { _boot.SetUseCamera(!_boot.UsingCamera); Tick(); }, false);
+            Button input = UiKit.TextButton("Input", panel, "", () => { _boot.SetUseRope(!_boot.UsingRope); Tick(); }, false);
             Centered((RectTransform)input.transform, new Vector2(170f, RowY(1)), new Vector2(510f, 80f));
             _inputText = input.GetComponentInChildren<TextMeshProUGUI>();
             _inputText.fontSize = 36f;
 
-            Row(panel, 2, "攝影機");
-            _cameraText = UiKit.Label("Camera", panel, "", 34f, Palette.Pencil, TextAlignmentOptions.Left);
-            Centered(_cameraText.rectTransform, new Vector2(90f, RowY(2)), new Vector2(350f, 60f));
-            _cameraText.overflowMode = TextOverflowModes.Ellipsis;
-            Button next = UiKit.TextButton("NextCamera", panel, "換一台", () => { _boot.NextCamera(); Tick(); }, false);
-            Centered((RectTransform)next.transform, new Vector2(345f, RowY(2)), new Vector2(160f, 80f));
-            next.GetComponentInChildren<TextMeshProUGUI>().fontSize = 34f;
-            _nextCameraButton = next.gameObject;
+            Row(panel, 2, "跳繩");
+            _ropeText = UiKit.Label("Rope", panel, "", 34f, Palette.Pencil, TextAlignmentOptions.Left);
+            Centered(_ropeText.rectTransform, new Vector2(170f, RowY(2)), new Vector2(510f, 60f));
+            _ropeText.overflowMode = TextOverflowModes.Ellipsis;
 
             Row(panel, 3, "存檔");
             Button clear = UiKit.TextButton("Clear", panel, "", ClearSave, false);
@@ -497,16 +493,15 @@ namespace SpaceJump.UI
         {
             int steps = Mathf.RoundToInt(_flow.Save.settings.master_volume * 5f);
             _volumeText.text = new string('■', steps) + new string('□', 5 - steps);
-            _inputText.text = _boot.UsingCamera ? "用攝影機（身體動作）" : _boot.CameraAvailable ? "用鍵盤" : "用鍵盤（沒有攝影機）";
-            var camera = _flow.Source as IPosePreview;
-            _cameraText.text = camera != null ? camera.CurrentDevice : "沒有在使用";
-            _nextCameraButton.SetActive(camera != null && _boot.CameraCount > 1);
+            _inputText.text = _boot.UsingRope ? "用跳繩" : _boot.RopeAvailable ? "用鍵盤" : "用鍵盤（沒有跳繩程式）";
+            var rope = _flow.Source as IInputStatus;
+            _ropeText.text = rope == null ? "沒有在使用" : rope.Problem ?? "已連線　" + rope.DeviceLabel;
             _clearText.text = _clearArmed ? "再按一次就清除，不能復原" : "清除存檔";
         }
 
         void Update()
         {
-            // The camera's name is only known a moment after it opens.
+            // Whether the rope is found changes by itself.
             if (Current == Screen.Settings) RefreshSettings();
         }
     }

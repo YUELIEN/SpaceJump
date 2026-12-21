@@ -79,16 +79,9 @@ namespace SpaceJump.Tests
 
     public class LevelRunnerTests
     {
-        sealed class FakeMotion : IMotionState
-        {
-            public bool IsSquatting { get; set; }
-            public bool IsHandRaised { get; set; }
-        }
-
         LevelDefinition _level;
         GameRules _rules;
         ScoreKeeper _score;
-        FakeMotion _motion;
         LevelRunner _runner;
         List<ActiveEvent> _resolved;
 
@@ -100,8 +93,7 @@ namespace SpaceJump.Tests
             _level.events = new List<LevelEventDef>(events);
             _rules = new GameRules { beatLatencyOffset = 0f };
             _score = new ScoreKeeper(_rules);
-            _motion = new FakeMotion();
-            _runner = new LevelRunner(_level, _rules, _score, _motion);
+            _runner = new LevelRunner(_level, _rules, _score);
             _resolved = new List<ActiveEvent>();
             _runner.EventResolved += _resolved.Add;
         }
@@ -146,25 +138,81 @@ namespace SpaceJump.Tests
         }
 
         [Test]
-        public void Satellite_SquattingWhenItArrives_Succeeds()
+        public void Satellite_NoJumpWhileItGoesOver_Succeeds()
         {
             Build(new LevelEventDef(1f, LevelEventType.Satellite));
             _runner.Tick(1.0);
-            _motion.IsSquatting = true;
-            _runner.Tick(2.0);
-            Assert.AreEqual(0, _resolved.Count, "the satellite is not overhead yet");
-            _runner.Tick(2.6);
+            ActiveEvent satellite = _runner.Active[0];
+            // A jump in the warning does no harm, and one just as it arrives is forgiven.
+            _runner.OnMotion(MotionType.JumpStart, satellite.WindowStart - 0.5);
+            _runner.OnMotion(MotionType.JumpStart, satellite.WindowStart + _rules.stopGrace - 0.05);
+            Assert.AreEqual(0, _resolved.Count);
+            _runner.Tick(satellite.WindowEnd - 0.1);
+            Assert.AreEqual(0, _resolved.Count, "the satellite is still overhead");
+            _runner.Tick(satellite.WindowEnd + 0.05);
             Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual(_rules.scoreSatellite, _score.Score);
         }
 
         [Test]
-        public void Alien_HandRaise_Succeeds()
+        public void Satellite_AJumpUnderIt_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Satellite));
+            _runner.Tick(1.0);
+            ActiveEvent satellite = _runner.Active[0];
+            _runner.Tick(satellite.WindowStart + 0.8);
+            _runner.OnMotion(MotionType.JumpStart, satellite.WindowStart + 0.8);
+            Assert.AreEqual(1, _resolved.Count);
+            Assert.IsFalse(_resolved[0].Success);
+        }
+
+        [Test]
+        public void Alien_ARunOfJumps_Succeeds_AndABreakStartsItAgain()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Alien));
+            _rules.energyMax = 100;
+            int broken = 0;
+            _runner.RunBroken += e => broken++;
+            _runner.Tick(1.0);
+            ActiveEvent alien = _runner.Active[0];
+            Assert.AreEqual(_rules.alienJumps, alien.Target);
+            // Three jumps, then a trip on the rope: too long before the next.
+            double t = 1.2;
+            for (int i = 0; i < 3; i++, t += 0.5)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            Assert.AreEqual(3, alien.Progress);
+            t += _rules.runGap - 0.3;
+            _runner.Tick(t);
+            Assert.AreEqual(0, alien.Progress);
+            Assert.AreEqual(1, broken);
+            for (int i = 0; i < _rules.alienJumps; i++, t += 0.5)
+            {
+                Assert.AreEqual(0, _resolved.Count);
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual((3 + _rules.alienJumps) * _rules.scoreJump + _rules.scoreAlien, _score.Score);
+        }
+
+        [Test]
+        public void Alien_NoRunLongEnough_Fails()
         {
             Build(new LevelEventDef(1f, LevelEventType.Alien));
             _runner.Tick(1.0);
-            _runner.OnMotion(MotionType.HandRaise, 2.5);
-            Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(80, _score.Score);
+            ActiveEvent alien = _runner.Active[0];
+            // Jumping, but slowly: every jump is the start of a new run.
+            for (double t = 1.2; t < alien.WindowEnd; t += _rules.runGap + 0.2)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            _runner.Tick(alien.WindowEnd + 0.1);
+            Assert.AreEqual(1, _resolved.Count);
+            Assert.IsFalse(_resolved[0].Success);
         }
 
         [Test]
@@ -177,10 +225,11 @@ namespace SpaceJump.Tests
             int n = _rules.beatGroupBeats;
             Assert.AreEqual(n, group.BeatHit.Length);
             Assert.AreEqual(_rules.beatEvery * _level.BeatInterval, group.BeatInterval, 1e-9);
+            double first = group.FirstBeatTime, interval = group.BeatInterval;
             for (int i = 0; i < n; i++)
             {
                 // Taking off on the beat is the hit; the landing a moment later only counts as a jump.
-                double beat = group.FirstBeatTime + i * group.BeatInterval;
+                double beat = first + i * interval;
                 _runner.Tick(beat);
                 _runner.OnMotion(MotionType.JumpStart, beat + 0.05);
                 _runner.OnMotion(MotionType.JumpLand, beat + 0.3);
@@ -192,24 +241,106 @@ namespace SpaceJump.Tests
         }
 
         [Test]
-        public void BeatGroup_EachTakeOffBelongsToOneBeatOnly_AtTheFastestMusic()
+        public void BeatGroup_EachTakeOffBelongsToOneOnly()
         {
             Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
             _level.bpm = 128f;
             _runner.Tick(1.0);
             ActiveEvent group = _runner.Active[0];
-            // Exactly between two beats: too far from both, at any tempo.
-            double between = group.FirstBeatTime + 0.5 * group.BeatInterval;
-            _runner.Tick(between);
-            _runner.OnMotion(MotionType.JumpStart, between);
-            Assert.AreEqual(0, group.BeatsHit);
-            // And a little late for a beat is still that beat, once.
-            double late = group.FirstBeatTime + group.BeatInterval + 0.15;
-            _runner.Tick(late);
-            _runner.OnMotion(MotionType.JumpStart, late);
-            _runner.OnMotion(MotionType.JumpStart, late + 0.02);
+            double beat = group.FirstBeatTime + group.BeatInterval;
+            _runner.Tick(beat);
+            _runner.OnMotion(MotionType.JumpStart, beat + 0.05);
+            _runner.OnMotion(MotionType.JumpStart, beat + 0.07);
             Assert.AreEqual(1, group.BeatsHit);
             Assert.IsTrue(group.BeatHit[1]);
+        }
+
+        // Skip at one's own speed from the start of the level until the group is over.
+        ActiveEvent SkipThroughGroup(double from, System.Func<int, double> gap, System.Func<double, bool> resting = null)
+        {
+            ActiveEvent group = null;
+            double t = from;
+            for (int i = 0; t < 40 && _resolved.Count == 0; i++)
+            {
+                _runner.Tick(t);
+                if (group == null && _runner.Active.Count > 0) group = _runner.Active[0];
+                if (resting == null || !resting(t))
+                {
+                    _runner.OnMotion(MotionType.JumpStart, t);
+                    _runner.OnMotion(MotionType.JumpLand, t + 0.2);
+                }
+                t += gap(i);
+            }
+            return group;
+        }
+
+        [Test]
+        public void BeatGroup_ComesAtTheSkippersOwnSpeed_FasterThanTheMusic()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));   // the music: one beat every 0.5 s
+            ActiveEvent group = SkipThroughGroup(0.13, i => 0.43);
+            Assert.AreEqual(0.43, group.BeatInterval, 0.01);
+            Assert.AreEqual(group.BeatHit.Length, group.Beats);
+            Assert.AreEqual(group.Beats, group.BeatsHit, "a steady skipper hits every one, whatever the music");
+            Assert.IsTrue(group.Success);
+        }
+
+        [Test]
+        public void BeatGroup_ASlowSkipperGetsFewer_AndItIsOverInTime()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));
+            ActiveEvent group = SkipThroughGroup(0.2, i => 0.7);
+            Assert.AreEqual(0.7, group.BeatInterval, 0.01);
+            Assert.That(group.Beats, Is.InRange(9, group.BeatHit.Length - 1));
+            Assert.AreEqual(group.Beats, group.BeatsHit);
+            Assert.IsTrue(group.Success);
+            Assert.LessOrEqual(_runner.LastResolveTime, group.BeatDeadline + _rules.beatTolerance + 0.71);
+            // And never later than a group to the music with nobody skipping, by more than the slack.
+            double toTheMusic = 5.0 + (_rules.beatLeadIn + group.BeatHit.Length - 1 + _rules.beatSlack) * _level.BeatInterval;
+            Assert.AreEqual(toTheMusic, group.BeatDeadline, 1e-6);
+        }
+
+        [Test]
+        public void BeatGroup_SpeedNotQuiteSteady_StillHits()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));
+            // As a rope reports it: the gaps come out a little long and a little short in turn.
+            double[] jitter = { 0.06, -0.05, 0.02, -0.07, 0.04, 0.0, -0.03, 0.05 };
+            ActiveEvent group = SkipThroughGroup(0.1, i => 0.47 + jitter[i % jitter.Length]);
+            Assert.GreaterOrEqual(group.BeatsHit, group.Beats - 1);
+            Assert.IsTrue(group.Success);
+        }
+
+        [Test]
+        public void BeatGroup_ATripCostsOnlyWhatWentByMeanwhile()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));
+            // Tripped on the rope for a second and a half in the middle, then on again out of step.
+            ActiveEvent group = SkipThroughGroup(0.25, i => 0.5, t => t > 9.0 && t < 10.6);
+            Assert.That(group.BeatsHit, Is.InRange(group.Beats - 5, group.Beats - 2));
+            Assert.IsTrue(group.Success);
+        }
+
+        [Test]
+        public void BeatGroup_UnevenJumping_Fails()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));
+            ActiveEvent group = SkipThroughGroup(0.2, i => i % 2 == 0 ? 0.3 : 0.75);
+            Assert.LessOrEqual(group.BeatsHit, 3);
+            Assert.IsFalse(group.Success);
+        }
+
+        [Test]
+        public void BeatGroup_NobodySkipping_ComesToTheMusic_AndFails()
+        {
+            Build(new LevelEventDef(5f, LevelEventType.BeatGroup));
+            _runner.Tick(5.0);
+            ActiveEvent group = _runner.Active[0];
+            Assert.AreEqual(_level.BeatInterval, group.BeatInterval, 1e-9);
+            Assert.AreEqual(5.0 + _rules.beatLeadIn * _level.BeatInterval, group.FirstBeatTime, 1e-9);
+            Assert.AreEqual(group.BeatHit.Length, group.Beats);
+            _runner.Tick(group.WindowEnd + 0.1);
+            Assert.IsFalse(_resolved[0].Success);
         }
 
         [Test]
@@ -277,15 +408,21 @@ namespace SpaceJump.Tests
                 foreach (LevelEventDef def in level.events)
                 {
                     if (def.type != LevelEventType.Combo) continue;
-                    ComboMove[] moves = LevelDefinition.MovesOf(def.amount);
-                    Assert.AreEqual(3, moves.Length);
-                    for (int i = 1; i < moves.Length; i++) Assert.AreNotEqual(moves[i - 1], moves[i], "a combo never asks for the same move twice running");
+                    int[] code = LevelDefinition.CodeOf(def.amount);
+                    Assert.AreEqual(3, code.Length);
+                    int jumps = 0;
+                    foreach (int n in code)
+                    {
+                        Assert.That(n, Is.InRange(1, 3), "a number of a lock's code is small enough to count while jumping");
+                        jumps += n;
+                    }
+                    Assert.LessOrEqual(jumps, 6);
                 }
                 Assert.AreEqual(LevelEventType.BlackHoleMonster, level.events[level.events.Count - 1].type);
                 for (int i = 1; i < level.events.Count; i++) Assert.Greater(level.events[i].time, level.events[i - 1].time);
 
                 var rules = new GameRules();
-                var runner = new LevelRunner(level, rules, new ScoreKeeper(rules), new FakeMotion());
+                var runner = new LevelRunner(level, rules, new ScoreKeeper(rules));
                 int started = 0;
                 double lastEnd = -10;
                 runner.EventStarted += e =>
@@ -321,12 +458,12 @@ namespace SpaceJump.Tests
         [Test]
         public void LastEventOver_IsKnown_AndTheLevelCanBeEndedEarly()
         {
-            Build(new LevelEventDef(1f, LevelEventType.Alien));
+            Build(new LevelEventDef(1f, LevelEventType.Meteor));
             _runner.Tick(0.5);
             Assert.IsFalse(_runner.AllEventsDone);
             _runner.Tick(1.0);
             Assert.IsFalse(_runner.AllEventsDone);
-            _runner.OnMotion(MotionType.HandRaise, 2.5);
+            _runner.OnMotion(MotionType.JumpStart, 1.8);
             _runner.Tick(2.5);
             Assert.IsTrue(_runner.AllEventsDone);
             Assert.AreEqual(1.0, _runner.LastResolveTime, 1e-9); // resolved on the motion, stamped with the last tick
@@ -347,24 +484,6 @@ namespace SpaceJump.Tests
             _runner.OnMotion(MotionType.JumpStart, beat - 0.5 * group.BeatInterval);
             _runner.OnMotion(MotionType.JumpLand, beat);
             Assert.AreEqual(0, group.BeatsHit);
-        }
-
-        [Test]
-        public void BeatGroup_OffBeatJumps_Fail()
-        {
-            Build(new LevelEventDef(1f, LevelEventType.BeatGroup));
-            _runner.Tick(1.0);
-            ActiveEvent group = _runner.Active[0];
-            for (int i = 0; i < group.BeatHit.Length; i++)
-            {
-                double offBeat = group.FirstBeatTime + (i + 0.5) * group.BeatInterval;
-                _runner.Tick(offBeat);
-                _runner.OnMotion(MotionType.JumpStart, offBeat);
-                _runner.OnMotion(MotionType.JumpLand, offBeat + 0.2);
-            }
-            _runner.Tick(group.WindowEnd + 0.1);
-            Assert.AreEqual(0, group.BeatsHit);
-            Assert.IsFalse(_resolved[0].Success);
         }
 
         [Test]
@@ -445,74 +564,107 @@ namespace SpaceJump.Tests
         }
 
         [Test]
-        public void RingDive_SquatTimeAddsUp_EvenWithAStandUpInBetween()
+        public void Ring_ARunOfJumps_SkipsOverIt_AndJumpsInTheWarningDoNotCount()
         {
             Build(new LevelEventDef(1f, LevelEventType.RingDive));
+            _rules.energyMax = 100;
+            _runner.Tick(1.0);
+            ActiveEvent ring = _runner.Active[0];
+            Assert.AreEqual(_rules.ringJumps, ring.Target);
+            _runner.OnMotion(MotionType.JumpLand, ring.WindowStart - 0.3);
+            Assert.AreEqual(0, ring.Progress);
+            double t = ring.WindowStart + 0.2;
+            for (int i = 0; i < _rules.ringJumps; i++, t += 0.55)
+            {
+                Assert.AreEqual(0, _resolved.Count);
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual((_rules.ringJumps + 1) * _rules.scoreJump + _rules.scoreRingDive, _score.Score);
+        }
+
+        [Test]
+        public void Ring_TrippingEveryThirdJump_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.RingDive));
+            int broken = 0;
+            _runner.RunBroken += e => broken++;
             _runner.Tick(1.0);
             ActiveEvent ring = _runner.Active[0];
             double t = ring.WindowStart;
-            _runner.Tick(t);
-            _motion.IsSquatting = true;
-            for (int i = 0; i < 20; i++) _runner.Tick(t += 0.1);   // 2 seconds down
-            Assert.AreEqual(2.0, ring.Held, 1e-6);
-            _motion.IsSquatting = false;
-            for (int i = 0; i < 10; i++) _runner.Tick(t += 0.1);   // 1 second up: nothing lost
-            Assert.AreEqual(2.0, ring.Held, 1e-6);
-            Assert.AreEqual(0, _resolved.Count);
-            _motion.IsSquatting = true;
-            for (int i = 0; i < 11; i++) _runner.Tick(t += 0.1);
-            Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(_rules.scoreRingDive, _score.Score);
-        }
-
-        [Test]
-        public void RingDive_NeverSquatting_Fails()
-        {
-            Build(new LevelEventDef(1f, LevelEventType.RingDive));
-            _runner.Tick(1.0);
-            ActiveEvent ring = _runner.Active[0];
+            while (t < ring.WindowEnd)
+            {
+                for (int i = 0; i < 3 && t < ring.WindowEnd; i++, t += 0.5)
+                {
+                    _runner.Tick(t);
+                    _runner.OnMotion(MotionType.JumpLand, t);
+                }
+                t += _rules.runGap;
+                _runner.Tick(t);
+            }
             _runner.Tick(ring.WindowEnd + 0.1);
+            Assert.GreaterOrEqual(broken, 2);
+            Assert.AreEqual(1, _resolved.Count);
             Assert.IsFalse(_resolved[0].Success);
         }
 
-        [Test]
-        public void Combo_MovesInOrder_Succeed_AndOutOfOrderMovesAreIgnored()
+        // Jump so many times half a second apart, then stand until the number is taken (or refused).
+        double JumpThenStand(int jumps, double t)
         {
-            Build(new LevelEventDef(1f, LevelEventType.Combo, 213));   // squat, jump, hand
-            _rules.energyMax = 100;
-            int steps = 0;
-            _runner.ComboStep += e => steps++;
-            _runner.Tick(1.0);
-            ActiveEvent combo = _runner.Active[0];
-            CollectionAssert.AreEqual(new[] { ComboMove.Squat, ComboMove.Jump, ComboMove.Hand }, combo.Moves);
-            // A jump and a raised hand before the squat: not yet.
-            _runner.OnMotion(MotionType.JumpLand, 1.5);
-            _motion.IsHandRaised = true;
-            _runner.Tick(1.6);
-            Assert.AreEqual(0, combo.MovesDone);
-            _motion.IsHandRaised = false;
-            _motion.IsSquatting = true;
-            _runner.Tick(2.5);
-            Assert.AreEqual(1, combo.MovesDone);
-            _motion.IsSquatting = false;
-            _runner.Tick(3.0);
-            _runner.OnMotion(MotionType.JumpLand, 3.4);
-            Assert.AreEqual(2, combo.MovesDone);
-            _motion.IsHandRaised = true;
-            _runner.Tick(4.5);
-            Assert.AreEqual(3, steps);
-            Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(2 * _rules.scoreJump + _rules.scoreCombo, _score.Score);
+            for (int i = 0; i < jumps; i++, t += 0.5)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            t += _rules.comboPause - 0.4;
+            _runner.Tick(t);
+            return t + 0.1;
         }
 
         [Test]
-        public void Combo_NotFinishedInTime_Fails()
+        public void Lock_EachNumberJumpedAndStoodOn_Opens_AndAWrongNumberIsJumpedAgain()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Combo, 213));
+            _rules.energyMax = 100;
+            int steps = 0, wrong = 0;
+            _runner.ComboStep += e => steps++;
+            _runner.RunBroken += e => wrong++;
+            _runner.Tick(1.0);
+            ActiveEvent combo = _runner.Active[0];
+            CollectionAssert.AreEqual(new[] { 2, 1, 3 }, combo.Code);
+            Assert.AreEqual(2, combo.Target);
+            // A jump while the code is still being read does not count.
+            _runner.OnMotion(MotionType.JumpLand, combo.WindowStart - 0.2);
+            Assert.AreEqual(0, combo.Progress);
+            // Three jumps where two were asked: refused once stood on, and jumped again.
+            double t = JumpThenStand(3, combo.WindowStart + 0.1);
+            Assert.AreEqual(1, wrong);
+            Assert.AreEqual(0, combo.CodeDone);
+            Assert.AreEqual(0, combo.Progress);
+            t = JumpThenStand(2, t);
+            Assert.AreEqual(1, combo.CodeDone);
+            Assert.AreEqual(1, combo.Target);
+            t = JumpThenStand(1, t);
+            Assert.AreEqual(2, combo.CodeDone);
+            Assert.AreEqual(0, _resolved.Count);
+            JumpThenStand(3, t);
+            Assert.AreEqual(3, steps);
+            Assert.AreEqual(1, wrong);
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual(10 * _rules.scoreJump + _rules.scoreCombo, _score.Score);
+        }
+
+        [Test]
+        public void Lock_NotFinishedInTime_Fails()
         {
             Build(new LevelEventDef(1f, LevelEventType.Combo, 123));
             _runner.Tick(1.0);
-            _runner.OnMotion(MotionType.JumpLand, 2.0);
-            _runner.Tick(1.0 + _rules.comboWindow + 0.1);
-            Assert.AreEqual(1, _resolved[0].MovesDone);
+            ActiveEvent combo = _runner.Active[0];
+            JumpThenStand(1, combo.WindowStart + 0.5);
+            Assert.AreEqual(1, combo.CodeDone);
+            _runner.Tick(combo.WindowEnd + 0.1);
+            Assert.AreEqual(1, _resolved[0].CodeDone);
             Assert.IsFalse(_resolved[0].Success);
         }
 
@@ -533,8 +685,7 @@ namespace SpaceJump.Tests
             _level = LevelDefinition.CreateEndless();
             _rules = new GameRules { beatLatencyOffset = 0f };
             _score = new ScoreKeeper(_rules);
-            _motion = new FakeMotion();
-            _runner = new LevelRunner(_level, _rules, _score, _motion, seed);
+            _runner = new LevelRunner(_level, _rules, _score, seed);
             _resolved = new List<ActiveEvent>();
             _runner.EventResolved += _resolved.Add;
         }
@@ -575,9 +726,9 @@ namespace SpaceJump.Tests
                     if (wave.Theme != "moon") Assert.LessOrEqual(same, 2, "three the same running in wave " + i);
                     if (e.type == LevelEventType.Combo)
                     {
-                        ComboMove[] moves = LevelDefinition.MovesOf(e.amount);
-                        Assert.AreEqual(3, moves.Length);
-                        CollectionAssert.AllItemsAreUnique(moves);
+                        int[] code = LevelDefinition.CodeOf(e.amount);
+                        Assert.AreEqual(3, code.Length);
+                        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, code);
                     }
                 }
                 // Its own thing, its monster last, and a breather before the next.
@@ -607,9 +758,17 @@ namespace SpaceJump.Tests
             int waves = 0;
             _runner.WaveStarted += w => waves = w;
             Assert.AreEqual(_rules.endlessLives, _runner.Lives);
-            // Nobody does anything: every event is missed.
+            // A player who does the one wrong thing: jumps under every satellite, and nothing else.
             double t = 0;
-            for (; t < 120 && !_runner.IsOver; t += 0.1) _runner.Tick(t);
+            for (; t < 120 && !_runner.IsOver; t += 0.1)
+            {
+                _runner.Tick(t);
+                for (int i = _runner.Active.Count - 1; i >= 0; i--)
+                {
+                    ActiveEvent e = _runner.Active[i];
+                    if (e.Type == LevelEventType.Satellite && t >= e.WindowStart + _rules.stopGrace + 0.1) _runner.OnMotion(MotionType.JumpStart, t);
+                }
+            }
             Assert.IsTrue(_runner.IsOver);
             Assert.AreEqual(0, _runner.Lives);
             Assert.AreEqual(1, waves);
@@ -636,6 +795,7 @@ namespace SpaceJump.Tests
                 if (e.Type == LevelEventType.BlackHoleMonster) { themes.Add(e.Theme); monsters.Add(e.Ordinal); }
             };
             double t = 0;
+            double lastJump = -10;
             int restsSeen = 0;
             bool resting = false;
             for (; t < 420; t += 0.05)
@@ -661,22 +821,26 @@ namespace SpaceJump.Tests
                             if (e == letGo) break;
                             _runner.OnMotion(MotionType.JumpStart, t);
                             break;
-                        case LevelEventType.Satellite: _runner.OnMotion(MotionType.SquatHold, t); break;
-                        case LevelEventType.Alien: _runner.OnMotion(MotionType.HandRaise, t); break;
+                        case LevelEventType.Satellite: break;   // stand, and it goes over
+                        case LevelEventType.Alien:
+                        case LevelEventType.RingDive:
+                            if (t - lastJump < 0.5) break;
+                            lastJump = t;
+                            _runner.OnMotion(MotionType.JumpLand, t);
+                            break;
                         case LevelEventType.BeatGroup:
                             for (int b = 0; b < e.BeatHit.Length; b++)
                                 if (!e.BeatHit[b] && System.Math.Abs(t - (e.FirstBeatTime + b * e.BeatInterval)) < 0.03) _runner.OnMotion(MotionType.JumpStart, t);
                             break;
                         case LevelEventType.BlackHoleMonster: _runner.OnMotion(MotionType.JumpLand, t); break;
-                        case LevelEventType.RingDive: _motion.IsSquatting = true; break;
                         case LevelEventType.Combo:
-                            if (e.Moves[e.MovesDone] == ComboMove.Jump) _runner.OnMotion(MotionType.JumpLand, t);
-                            else if (e.Moves[e.MovesDone] == ComboMove.Squat) _motion.IsSquatting = true;
-                            else _motion.IsHandRaised = true;
+                            // The number, then standing until it is taken.
+                            if (e.Progress >= e.Target || t - lastJump < 0.5) break;
+                            lastJump = t;
+                            _runner.OnMotion(MotionType.JumpLand, t);
                             break;
                     }
                 }
-                if (_runner.Active.Count == 0) { _motion.IsSquatting = false; _motion.IsHandRaised = false; }
             }
             Assert.IsFalse(_runner.IsOver);
             Assert.IsFalse(_runner.AllEventsDone, "the endless trip is never done while the battery lasts");

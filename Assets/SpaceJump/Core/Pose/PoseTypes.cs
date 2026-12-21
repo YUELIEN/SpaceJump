@@ -48,7 +48,8 @@ namespace SpaceJump.Pose
     }
 
     /// <summary>
-    /// Anything that produces pose frames: the webcam with MediaPipe, or the keyboard stand-in.
+    /// Anything that produces pose frames: the skipping rope (a standing figure that hops when
+    /// the rope reports a jump), the keyboard stand-in, or a camera with MediaPipe.
     /// PoseFrameReady is always raised on the main thread.
     /// </summary>
     public interface IPoseSource
@@ -57,6 +58,15 @@ namespace SpaceJump.Pose
         bool IsRunning { get; }
         void StartSource();
         void StopSource();
+    }
+
+    /// <summary>A source that can say, in words for the player, what it is waiting for.</summary>
+    public interface IInputStatus
+    {
+        /// <summary>Why the source is not ready. Null when it is.</summary>
+        string Problem { get; }
+        /// <summary>The name of the device in use, or empty.</summary>
+        string DeviceLabel { get; }
     }
 
     /// <summary>A pose source that has a picture to show (the camera image for the calibration screen).</summary>

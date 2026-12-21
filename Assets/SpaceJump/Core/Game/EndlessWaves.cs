@@ -44,11 +44,11 @@ namespace SpaceJump.Game
                 case LevelEventType.Alien: return rules.alienWindow;
                 // Half a beat more: a group starts on the beat nearest to its time.
                 case LevelEventType.BeatGroup:
-                    return (rules.beatLeadIn + (rules.beatGroupBeats - 1) * Math.Max(1, rules.beatEvery) + 0.5f) * beat + rules.beatTolerance;
+                    return (rules.beatLeadIn + (rules.beatGroupBeats - 1) * Math.Max(1, rules.beatEvery) + 0.5f + rules.beatSlack) * beat + rules.beatTolerance;
                 case LevelEventType.BlackHoleMonster: return rules.monsterSeconds;
                 case LevelEventType.Sandstorm: return rules.stillLead + rules.stillWindow;
                 case LevelEventType.RingDive: return rules.ringLead + rules.ringWindow;
-                case LevelEventType.Combo: return rules.comboWindow;
+                case LevelEventType.Combo: return rules.comboLead + rules.comboWindow;
                 default: return 0f;
             }
         }
@@ -110,7 +110,7 @@ namespace SpaceJump.Game
             return wave;
         }
 
-        // Every order of the three moves.
+        // Every order of one, two and three jumps.
         static readonly int[] Orders = { 123, 132, 213, 231, 312, 321 };
     }
 }

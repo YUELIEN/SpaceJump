@@ -267,6 +267,8 @@ namespace SpaceJump.View
 
         /// <summary>A helped duck: the satellite passes over the head.</summary>
         public void Duck() { _duck = DuckTime; }
+        /// <summary>Held down for as long as this is set: the machine gets its head under a satellite by itself while the pilot stands still.</summary>
+        public bool Ducking { get; set; }
 
         /// <summary>Hit by something: a wobble, nothing breaks.</summary>
         public void Bump() { _wobble = 0.9f; }
@@ -320,7 +322,7 @@ namespace SpaceJump.View
             // Leaning into whichever punch is out.
             float punchLean = 0f;
             for (int i = 0; i < _arms.Length; i++) punchLean -= _arms[i].Side * PunchCurve(_punch[i]);
-            float duck = Bell(_duck, DuckTime);
+            float duck = Ducking ? 1f : Bell(_duck, DuckTime);
 
             // The machine does what the pilot does, bigger.
             float lift = Mathf.Clamp(Mathf.Max(0f, h) * JumpScale, 0f, 1.5f);

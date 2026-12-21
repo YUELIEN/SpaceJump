@@ -63,6 +63,8 @@ namespace SpaceJump.View
             _runner.MonsterProgress += OnMonsterProgress;
             _runner.ComboStep += OnComboStep;
             _runner.StillBroken += OnStillBroken;
+            _runner.RunStep += OnRunStep;
+            _runner.RunBroken += OnRunBroken;
             _runner.JumpCounted += OnJumpCounted;
             _flow.Score.BoostStarted += OnBoostStarted;
         }
@@ -106,7 +108,6 @@ namespace SpaceJump.View
                 Build.Burst(_astronaut.HeadPosition + Vector3.up * 0.5f, Palette.Glow, 22);
                 // The machine finishes the move the pilot started, so the near miss can be seen.
                 if (actor is MeteorActor meteor) _mecha.Punch(meteor.Side);
-                else if (e.Type == LevelEventType.Satellite) _mecha.Duck();
                 else _mecha.Cheer();
                 // A rescued friend joins the ring of saucers round the mecha.
                 if (actor is AlienActor alien) alien.Join(_fleet);
@@ -156,6 +157,22 @@ namespace SpaceJump.View
             if (_actors.TryGetValue(e, out EventActor actor) && actor is SandstormActor storm) storm.Broken();
         }
 
+        // A jump counted in a run: a spark where the run is being made.
+        void OnRunStep(ActiveEvent e)
+        {
+            if (!_actors.TryGetValue(e, out EventActor actor)) return;
+            if (actor is RingDiveActor) Build.Burst(_mecha.Feet, Palette.LemonDark, 8, 2.4f, 0.1f);
+            else if (actor is AlienActor) Build.Burst(actor.transform.position, Palette.Glow, 6, 1.6f, 0.08f);
+        }
+
+        void OnRunBroken(ActiveEvent e)
+        {
+            _flow.Audio.Play(Sfx.Tick);
+            if (!_actors.TryGetValue(e, out EventActor actor)) return;
+            if (actor is RingDiveActor ring) ring.Broken(_mecha.Feet);
+            else if (actor is ComboActor combo) combo.Broken();
+        }
+
         void OnJumpCounted(int points)
         {
             _flow.Audio.Play(Sfx.Land, 0.7f);
@@ -176,6 +193,11 @@ namespace SpaceJump.View
             float settle = _flow.State == FlowState.Landing ? (_flow.LandingTime - 4.6f) / 2.4f : _flow.State == FlowState.Result ? 1f : 0f;
             settle = Mathf.Clamp01(settle);
             _fleet.Landing = settle * settle * (3f - 2f * settle);
+            // A satellite about to go over: the machine keeps its head down until it has gone.
+            bool under = false;
+            foreach (ActiveEvent e in _actors.Keys)
+                if (e.Type == LevelEventType.Satellite && now >= e.WindowStart - 0.35) under = true;
+            _mecha.Ducking = under && _flow.State == FlowState.Playing;
             foreach (EventActor actor in _actors.Values) actor.Tick(now);
             for (int i = _leaving.Count - 1; i >= 0; i--)
             {
@@ -211,7 +233,7 @@ namespace SpaceJump.View
             if (_beatGroup == null) return;
             ActiveEvent g = _beatGroup;
             double leadInStart = g.StartTime;
-            int totalBeats = g.BeatHit.Length;
+            int totalBeats = g.Beats;
             double lookAhead = g.BeatInterval * 2.0;
             int ringIndex = 0;
             int firstBeat = Mathf.FloorToInt((float)((now - g.FirstBeatTime) / g.BeatInterval));
@@ -427,7 +449,7 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// A meteor shower to the music: one meteor a beat, from the right and the left in turn,
+    /// A meteor shower at the speed the pilot is skipping at: one meteor a jump, from the right and the left in turn,
     /// each timed to reach the target ring on its side exactly on its beat. Jump on the beat and
     /// the mecha throws the fist on that side and smashes it; miss the beat and that meteor
     /// knocks on the mecha's shoulder and tumbles away.
@@ -524,7 +546,7 @@ namespace SpaceJump.View
                 switch (rock.State)
                 {
                     case State.Waiting:
-                        if (now < beatTime - FlightSeconds) break;
+                        if (i >= Event.Beats || now < beatTime - FlightSeconds) break;
                         rock.State = State.Flying;
                         rock.T.gameObject.SetActive(true);
                         rock.T.position = Place(rock, Start);
@@ -655,7 +677,7 @@ namespace SpaceJump.View
         }
     }
 
-    /// <summary>A satellite crossing at the height of the mecha's head. Squat, and it passes over.</summary>
+    /// <summary>A satellite crossing at the height of the mecha's head. Stop jumping: the machine ducks and it passes over. Jump, and it hits.</summary>
     public sealed class SatelliteActor : EventActor
     {
         const float StartAcross = -12.5f;  // off the left of the screen
@@ -699,8 +721,8 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// A small alien in a wobbling flying saucer, waving for help. Raise a hand and the mecha
-    /// raises its arm: the saucer steadies, swoops down and joins the escort, circling the mecha
+    /// A small alien in a wobbling flying saucer, waving for help. A run of jumps pulls it in:
+    /// the saucer steadies, swoops down and joins the escort, circling the mecha
     /// for the rest of the trip. Every friend rescued is one more saucer in the ring.
     /// </summary>
     public sealed class AlienActor : EventActor

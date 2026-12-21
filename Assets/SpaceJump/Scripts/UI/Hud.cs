@@ -1,6 +1,7 @@
 using SpaceJump.Audio;
 using SpaceJump.Data;
 using SpaceJump.Game;
+using SpaceJump.Input;
 using SpaceJump.Motion;
 using SpaceJump.Pose;
 using TMPro;
@@ -12,7 +13,7 @@ using UnityEngine.UI;
 namespace SpaceJump.UI
 {
     /// <summary>
-    /// Every screen of the game on one canvas: home, calibration, countdown, the in-game HUD,
+    /// Every screen of the game on one canvas: home, waiting for the rope, countdown, the in-game HUD,
     /// pause and the result. It only reads GameFlow; it never decides anything about the run.
     /// </summary>
     public sealed class Hud : MonoBehaviour
@@ -26,7 +27,6 @@ namespace SpaceJump.UI
         // Panels
         GameObject _home, _calib, _play, _pause, _result, _tutorial;
         bool _tutorialPrompt;
-        Image[] _standZone;
         RectTransform _resultAlien;
         bool _arrivalShown;
         CanvasGroup _fade;
@@ -35,20 +35,10 @@ namespace SpaceJump.UI
         // Home
         TextMeshProUGUI _homePrompt, _homeBest, _inputLabel;
 
-        // Calibration
+        // Waiting for the rope (the flow's calibration state)
         TextMeshProUGUI _calibText;
         Image _calibFill;
-        RectTransform _previewRoot;
-        GameObject _nextCamera;
-        TextMeshProUGUI _cameraName;
-        RawImage _preview;
-        readonly RectTransform[] _previewDots = new RectTransform[PreviewJoints.Length];
-        static readonly int[] PreviewJoints =
-        {
-            PoseLandmark.Nose, PoseLandmark.LeftShoulder, PoseLandmark.RightShoulder,
-            PoseLandmark.LeftWrist, PoseLandmark.RightWrist, PoseLandmark.LeftHip, PoseLandmark.RightHip,
-            PoseLandmark.LeftAnkle, PoseLandmark.RightAnkle,
-        };
+        TextMeshProUGUI _deviceName;
 
         // Countdown and pop-up words
         TextMeshProUGUI _bigText;
@@ -70,8 +60,8 @@ namespace SpaceJump.UI
         TextMeshProUGUI _energyLabel, _jumpCount, _scoreText, _comboText, _promptText, _promptSub, _timeText;
         Image _promptIcon;
         RectTransform _promptRoot;
-        Sprite _iconUp, _iconDown, _iconHand, _iconStar, _iconDisc, _iconStand;
-        readonly Image[] _comboIcons = new Image[3];
+        Sprite _iconUp, _iconStar, _iconDisc, _iconStand;
+        readonly TextMeshProUGUI[] _codeDigits = new TextMeshProUGUI[4];
         bool _restPrompt;
         float _jumpPunch, _comboPunch, _promptPunch;
         ActiveEvent _promptEvent;
@@ -137,8 +127,6 @@ namespace SpaceJump.UI
             }
 
             _iconUp = UiKit.ArrowIcon(true);
-            _iconDown = UiKit.ArrowIcon(false);
-            _iconHand = UiKit.HandIcon();
             _iconStar = UiKit.StarIcon();
             _iconDisc = UiKit.DiscIcon();
             _iconStand = UiKit.StandIcon();
@@ -208,7 +196,7 @@ namespace SpaceJump.UI
             _homeBest = UiKit.Label("Best", _home.transform, "", 34f, Palette.StoneDark, TextAlignmentOptions.TopRight);
             UiKit.Place(_homeBest.rectTransform, new Vector2(1f, 1f), new Vector2(-50f, -40f), new Vector2(600f, 100f));
 
-            // Which input to use: the camera, or the keyboard stand-in for trying things at a desk.
+            // Which input to use: the rope, or the keyboard stand-in for trying things at a desk.
             Button input = UiKit.TextButton("Input", _home.transform, "", ToggleInput, false);
             UiKit.Place((RectTransform)input.transform, new Vector2(1f, 0f), new Vector2(-50f, 50f), new Vector2(360f, 70f));
             _inputLabel = input.GetComponentInChildren<TextMeshProUGUI>();
@@ -234,58 +222,15 @@ namespace SpaceJump.UI
             _calibFill.rectTransform.offsetMin = Vector2.zero;
             _calibFill.rectTransform.offsetMax = Vector2.zero;
 
-            // The camera picture, mirrored, so the player can see where they are standing.
-            Image frame = UiKit.Box("Preview", _calib.transform, Palette.Pencil);
-            _previewRoot = frame.rectTransform;
-            _previewRoot.anchorMin = _previewRoot.anchorMax = new Vector2(0.5f, 0.5f);
-            _previewRoot.pivot = new Vector2(0.5f, 0.5f);
-            _previewRoot.anchoredPosition = new Vector2(0f, 110f);
-            _previewRoot.sizeDelta = new Vector2(976f, 556f);
-            RectTransform picture = UiKit.Rect("Picture", frame.transform);
-            UiKit.Stretch(picture);
-            picture.offsetMin = new Vector2(8f, 8f);
-            picture.offsetMax = new Vector2(-8f, -8f);
-            _preview = picture.gameObject.AddComponent<RawImage>();
-            _preview.raycastTarget = false;
-            _preview.uvRect = new Rect(1f, 0f, -1f, 1f);
-            Sprite disc = UiKit.DiscIcon();
-            for (int i = 0; i < _previewDots.Length; i++)
-            {
-                Image dot = UiKit.Box("Joint" + i, picture, Palette.Copper);
-                dot.sprite = disc;
-                dot.rectTransform.anchorMin = dot.rectTransform.anchorMax = Vector2.zero;
-                dot.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                dot.rectTransform.sizeDelta = new Vector2(26f, 26f);
-                _previewDots[i] = dot.rectTransform;
-            }
-            // Where to stand: an outline that turns teal when the player is placed well.
-            _standZone = new Image[4];
-            Vector2[] zonePos = { new Vector2(0f, 250f), new Vector2(0f, -250f), new Vector2(-150f, 0f), new Vector2(150f, 0f) };
-            Vector2[] zoneSize = { new Vector2(308f, 8f), new Vector2(308f, 8f), new Vector2(8f, 508f), new Vector2(8f, 508f) };
-            for (int i = 0; i < 4; i++)
-            {
-                Image edge = UiKit.Box("StandZone" + i, picture, Palette.Paper);
-                edge.rectTransform.anchorMin = edge.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-                edge.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                edge.rectTransform.anchoredPosition = zonePos[i];
-                edge.rectTransform.sizeDelta = zoneSize[i];
-                _standZone[i] = edge;
-            }
-            _previewRoot.gameObject.SetActive(false);
-
-            // Which camera is in use, and a way to try the next one.
-            _cameraName = UiKit.Label("CameraName", _calib.transform, "", 30f, Palette.StoneDark, TextAlignmentOptions.Right);
-            UiKit.Place(_cameraName.rectTransform, new Vector2(1f, 1f), new Vector2(-270f, -52f), new Vector2(700f, 44f));
-            Button next = UiKit.TextButton("NextCamera", _calib.transform, "換攝影機", () => { _boot.NextCamera(); _flow.Audio.Play(Sfx.Tick); }, false);
-            UiKit.Place((RectTransform)next.transform, new Vector2(1f, 1f), new Vector2(-50f, -40f), new Vector2(200f, 70f));
-            next.GetComponentInChildren<TextMeshProUGUI>().fontSize = 32f;
-            _nextCamera = next.gameObject;
+            // Which rope is connected.
+            _deviceName = UiKit.Label("DeviceName", _calib.transform, "", 30f, Palette.StoneDark, TextAlignmentOptions.Right);
+            UiKit.Place(_deviceName.rectTransform, new Vector2(1f, 1f), new Vector2(-50f, -52f), new Vector2(700f, 44f));
         }
 
         void BuildTutorial()
         {
             _tutorial = Panel("Tutorial");
-            TextMeshProUGUI title = UiKit.Label("Title", _tutorial.transform, "先練習三個動作", 44f, Palette.StoneDark);
+            TextMeshProUGUI title = UiKit.Label("Title", _tutorial.transform, "先練習三件事", 44f, Palette.StoneDark);
             // Under the energy bar at the left: the mecha stands in the middle of the screen.
             UiKit.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(45f, -176f), new Vector2(430f, 60f));
             Button skip = UiKit.TextButton("Skip", _tutorial.transform, "跳過練習", () => _flow.SkipTutorial(), false);
@@ -302,15 +247,15 @@ namespace SpaceJump.UI
             switch (step)
             {
                 case 0: SetPrompt(_iconUp, "跳一下！", count); break;
-                case 1: SetPrompt(_iconDown, "蹲下再站起來", count); break;
-                default: SetPrompt(_iconHand, "舉手打招呼", count); break;
+                case 1: SetPrompt(_iconUp, "連跳 " + _flow.Rules.alienJumps + " 下！", count); break;
+                default: SetPrompt(_iconStand, "停！不要跳", count); break;
             }
-            _promptText.fontSize = step == 0 ? 76f : 56f;
+            _promptText.fontSize = 76f;
         }
 
         void ToggleInput()
         {
-            _boot.SetUseCamera(!_boot.UsingCamera);
+            _boot.SetUseRope(!_boot.UsingRope);
             _flow.Audio.Play(Sfx.Tick);
             RefreshHome();
         }
@@ -403,8 +348,8 @@ namespace SpaceJump.UI
             _journey.SetActive(!_flow.Level.endless);
             _endless.SetActive(_flow.Level.endless);
 
-            // Keyboard reminder, for when no camera is in use.
-            _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　S 蹲下　W 舉手　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
+            // Keyboard reminder, for when the rope is not in use.
+            _timeText = UiKit.Label("Hint", _play.transform, "空白鍵 跳　Esc 暫停", 26f, Palette.WithAlpha(Palette.StoneDark, 0.8f));
             UiKit.Place(_timeText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(1200f, 36f));
 
             // The action prompt: a big icon and a few words, top centre.
@@ -421,13 +366,12 @@ namespace SpaceJump.UI
             UiKit.Place(_promptText.rectTransform, new Vector2(0f, 1f), new Vector2(180f, -14f), new Vector2(450f, 96f));
             _promptSub = UiKit.Label("Sub", promptBg.transform, "", 36f, Palette.StoneDark, TextAlignmentOptions.Left);
             UiKit.Place(_promptSub.rectTransform, new Vector2(0f, 0f), new Vector2(184f, 14f), new Vector2(450f, 48f));
-            // For a combo: its moves in a row, in the order to do them.
-            for (int i = 0; i < _comboIcons.Length; i++)
+            // For a number lock: its code in a row, in the order to jump it.
+            for (int i = 0; i < _codeDigits.Length; i++)
             {
-                _comboIcons[i] = UiKit.Box("Move" + i, promptBg.transform, Palette.StoneDark);
-                UiKit.Place(_comboIcons[i].rectTransform, new Vector2(0f, 0f), new Vector2(188f + i * 92f, 6f), new Vector2(66f, 66f));
-                _comboIcons[i].preserveAspect = true;
-                _comboIcons[i].gameObject.SetActive(false);
+                _codeDigits[i] = UiKit.Label("Digit" + i, promptBg.transform, "", 60f, Palette.StoneDark);
+                UiKit.Place(_codeDigits[i].rectTransform, new Vector2(0f, 0f), new Vector2(188f + i * 92f, 4f), new Vector2(70f, 70f));
+                _codeDigits[i].gameObject.SetActive(false);
             }
             _promptRoot.gameObject.SetActive(false);
         }
@@ -517,6 +461,7 @@ namespace SpaceJump.UI
             _runner.EventStarted += OnEventStarted;
             _runner.EventResolved += OnEventResolved;
             _runner.JumpCounted += _ => _jumpPunch = 1f;
+            _runner.RunBroken += e => Pop(e.Type == LevelEventType.Combo ? "再跳一次！" : "從頭再來！", Palette.StoneDark, 84f, 0.8f, true);
             _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f, true);
             _shownCombo = 0;
             if (_runner.Endless)
@@ -574,13 +519,13 @@ namespace SpaceJump.UI
             switch (e.Type)
             {
                 case LevelEventType.Meteor: SetPrompt(_iconUp, "跳！", "擊碎隕石"); break;
-                case LevelEventType.Satellite: SetPrompt(_iconDown, "蹲下！", "衛星飛過頭上"); break;
-                case LevelEventType.Alien: SetPrompt(_iconHand, "舉手！", "邀請外星朋友一起飛"); break;
-                case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "跟著節拍跳！", "隕石進光圈就跳，擊碎它"); break;
+                case LevelEventType.Satellite: SetPrompt(_iconStand, "停！", "衛星飛過頭上，不要跳"); break;
+                case LevelEventType.Alien: SetPrompt(_iconUp, "連跳 " + e.Target + " 下！", "把外星朋友拉上船"); break;
+                case LevelEventType.BeatGroup: SetPrompt(_iconDisc, "保持節奏跳！", "照你的速度穩穩跳，隕石會跟著你"); break;
                 case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把" + MonsterName(e) + "跳小"); break;
-                case LevelEventType.Sandstorm: SetPrompt(_iconStand, "站好別動！", "沙塵暴來了"); break;
-                case LevelEventType.RingDive: SetPrompt(_iconDown, "蹲住！", "從土星環下面鑽過去"); break;
-                case LevelEventType.Combo: ShowComboMove(e); break;
+                case LevelEventType.Sandstorm: SetPrompt(_iconStand, "停住別跳！", "沙塵暴來了"); break;
+                case LevelEventType.RingDive: SetPrompt(_iconUp, "連跳 " + e.Target + " 下！", "跳過土星環的石頭"); break;
+                case LevelEventType.Combo: ShowCode(e); break;
             }
         }
 
@@ -594,29 +539,27 @@ namespace SpaceJump.UI
             _promptIcon.sprite = icon;
             _promptText.text = text;
             _promptSub.text = sub;
-            foreach (Image move in _comboIcons) move.gameObject.SetActive(false);
+            foreach (TextMeshProUGUI digit in _codeDigits) digit.gameObject.SetActive(false);
         }
 
-        Sprite MoveIcon(ComboMove move)
+        // A number lock shows what to do now, big, and under it the whole code in order: the
+        // numbers done faded, the one to jump now in copper, the ones to come in grey.
+        void ShowCode(ActiveEvent e)
         {
-            return move == ComboMove.Jump ? _iconUp : move == ComboMove.Squat ? _iconDown : _iconHand;
-        }
-
-        // A combo shows the move to do now, big, and under it all of its moves in order: the
-        // ones done faded, the one to do now in copper, the ones to come in grey.
-        void ShowComboMove(ActiveEvent e)
-        {
-            ComboMove now = e.Moves[Mathf.Min(e.MovesDone, e.Moves.Length - 1)];
-            SetPrompt(MoveIcon(now), now == ComboMove.Jump ? "跳！" : now == ComboMove.Squat ? "蹲下！" : "舉手！", "");
-            for (int i = 0; i < _comboIcons.Length; i++)
+            int at = Mathf.Min(e.CodeDone, e.Code.Length - 1);
+            if (_flow.LevelTime < e.WindowStart) SetPrompt(_iconStand, "看密碼！", "");
+            else if (e.Progress < e.Target) SetPrompt(_iconUp, "跳 " + e.Target + " 下！", "");
+            else if (e.Progress == e.Target) SetPrompt(_iconStand, "停！", "");
+            else SetPrompt(_iconStand, "太多了！", "");
+            for (int i = 0; i < _codeDigits.Length; i++)
             {
-                bool used = i < e.Moves.Length;
-                _comboIcons[i].gameObject.SetActive(used);
+                bool used = i < e.Code.Length;
+                _codeDigits[i].gameObject.SetActive(used);
                 if (!used) continue;
-                _comboIcons[i].sprite = MoveIcon(e.Moves[i]);
-                _comboIcons[i].color = i < e.MovesDone ? Palette.WithAlpha(Palette.Copper, 0.3f)
-                    : i == e.MovesDone ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f);
-                _comboIcons[i].rectTransform.localScale = Vector3.one * (i == e.MovesDone ? 1.15f : 0.9f);
+                _codeDigits[i].text = e.Code[i].ToString();
+                _codeDigits[i].color = i < e.CodeDone ? Palette.WithAlpha(Palette.Copper, 0.3f)
+                    : i == at ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f);
+                _codeDigits[i].rectTransform.localScale = Vector3.one * (i == at ? 1.15f : 0.9f);
             }
         }
 
@@ -632,9 +575,10 @@ namespace SpaceJump.UI
                 string word = e.Type == LevelEventType.BlackHoleMonster ? MonsterName(e) + "變成星星了！"
                     : e.Type == LevelEventType.Alien ? "救到朋友了！"
                     : e.Type == LevelEventType.Sandstorm ? "沙塵暴過去了！"
-                    : e.Type == LevelEventType.RingDive ? "鑽過去了！"
+                    : e.Type == LevelEventType.RingDive ? "跳過去了！"
+                    : e.Type == LevelEventType.Satellite ? "躲過了！"
                     : e.Type == LevelEventType.Combo ? "黑洞鎖打開了！"
-                    : e.Type == LevelEventType.BeatGroup ? "節拍高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
+                    : e.Type == LevelEventType.BeatGroup ? "節奏高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
                 // A meteor shower's points were given rock by rock: it has nothing more to add.
                 string points = e.PointsGained > 0 ? "　<size=70%>+" + e.PointsGained + "</size>" : "";
                 Pop(word + points, Palette.Copper, e.Type == LevelEventType.BlackHoleMonster ? 84f : 100f, 0.9f);
@@ -664,8 +608,8 @@ namespace SpaceJump.UI
 
         void RefreshHome()
         {
-            _inputLabel.text = _boot.UsingCamera ? "輸入：攝影機" : _boot.CameraAvailable ? "輸入：鍵盤" : "輸入：鍵盤（沒有攝影機）";
-            _timeText.gameObject.SetActive(!_boot.UsingCamera);
+            RefreshInputLabel();
+            _timeText.gameObject.SetActive(!_boot.UsingRope);
             SaveData save = _flow.Save;
             int visited = 0;
             foreach (LevelInfo level in LevelDefinition.Catalogue) if (save.IsCompleted(level.Id)) visited++;
@@ -761,6 +705,7 @@ namespace SpaceJump.UI
                 }
                 float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.6f);
                 _homePrompt.alpha = pulse;
+                RefreshInputLabel();   // whether the rope is found changes by itself
             }
 
             if (state == FlowState.Calibrating) UpdateCalibration();
@@ -782,49 +727,39 @@ namespace SpaceJump.UI
             }
         }
 
+        // Waiting for the rope: what it is waiting for, and a bar that fills once it is there.
         void UpdateCalibration()
         {
             MotionDetector d = _flow.Detector;
             bool lost = _flow.PauseReason == PauseReason.TrackingLost;
+            var source = _flow.Source as IInputStatus;
             string text;
             switch (d.CalibrationStatus)
             {
-                case CalibrationStatus.NoPerson: text = lost ? "找不到你了，回到鏡頭前面" : "站到鏡頭前面"; break;
-                case CalibrationStatus.OutOfFrame: text = "整個人都要在畫面裡喔"; break;
-                case CalibrationStatus.TooFar: text = "靠近一點"; break;
-                case CalibrationStatus.TooClose: text = "往後退一步"; break;
-                case CalibrationStatus.TooDark: text = "太暗了，開個燈吧"; break;
-                case CalibrationStatus.Moving: text = "站好不要動"; break;
-                case CalibrationStatus.Holding: text = "很好，站好不要動"; break;
-                default: text = "準備好了！"; break;
+                case CalibrationStatus.Moving:
+                case CalibrationStatus.Holding: text = _boot.UsingRope ? "跳繩連上了，準備出發！" : "準備出發！"; break;
+                case CalibrationStatus.Ready: text = "準備好了！"; break;
+                default: text = lost ? "跳繩斷線了，搖一搖跳繩" : "正在找跳繩…"; break;
             }
-            var source = _flow.Source as IPosePreview;
-            if (source != null && source.Problem != null) text = source.Problem;
-            bool placed = d.CalibrationStatus == CalibrationStatus.Holding || d.CalibrationStatus == CalibrationStatus.Ready;
-            foreach (Image edge in _standZone) edge.color = placed ? Palette.TrimTeal : Palette.Paper;
-            _nextCamera.SetActive(source != null && _boot.CameraCount > 1);
-            _cameraName.text = source != null ? source.CurrentDevice : "";
+            if (source != null && source.Problem != null) text = lost && RopeLink.State == RopeState.Scanning ? "跳繩斷線了，打開電源再搖一搖" : source.Problem;
+            _deviceName.text = source != null ? source.DeviceLabel : "";
             _calibText.text = text;
-            UpdatePreview(source);
             _calibFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(d.CalibrationProgress), 1f);
         }
 
-        void UpdatePreview(IPosePreview source)
+        void RefreshInputLabel()
         {
-            Texture picture = source != null ? source.PreviewTexture : null;
-            _previewRoot.gameObject.SetActive(picture != null);
-            if (picture == null) return;
-            _preview.texture = picture;
-            Rect area = _preview.rectTransform.rect;
-            PoseFrame frame = source.LatestFrame;
-            for (int i = 0; i < _previewDots.Length; i++)
+            if (!_boot.UsingRope)
             {
-                bool show = frame != null && frame.HasPose && frame.Landmarks[PreviewJoints[i]].Visibility >= 0.5f;
-                _previewDots[i].gameObject.SetActive(show);
-                if (!show) continue;
-                Landmark p = frame.Landmarks[PreviewJoints[i]];
-                // Mirrored like the picture, and image y points down.
-                _previewDots[i].anchoredPosition = new Vector2((1f - p.X) * area.width, (1f - p.Y) * area.height);
+                _inputLabel.text = _boot.RopeAvailable ? "輸入：鍵盤" : "輸入：鍵盤（沒有跳繩程式）";
+                return;
+            }
+            switch (RopeLink.State)
+            {
+                case RopeState.Ready: _inputLabel.text = "跳繩：已連線"; break;
+                case RopeState.Connecting: _inputLabel.text = "跳繩：連線中…"; break;
+                case RopeState.NoBluetooth: _inputLabel.text = "跳繩：藍牙沒開"; break;
+                default: _inputLabel.text = "跳繩：尋找中…"; break;
             }
         }
 
@@ -873,6 +808,10 @@ namespace SpaceJump.UI
             // The prompt pops in, then breathes.
             if (_tutorialPrompt && _promptEvent == null)
             {
+                string count = "練習 " + Mathf.Min(_flow.TutorialStep + 1, GameFlow.TutorialSteps) + " / " + GameFlow.TutorialSteps;
+                if (_flow.TutorialStep == 1) _promptSub.text = count + "　連跳 " + _flow.TutorialRun + " / " + _flow.Rules.alienJumps;
+                else if (_flow.TutorialStep == 2)
+                    _promptSub.text = count + "　再撐 " + Mathf.Max(1, Mathf.CeilToInt(_flow.Rules.stillSeconds - _flow.TutorialStill)) + " 秒";
                 _promptPunch = Mathf.MoveTowards(_promptPunch, 0f, dt * 5f);
                 _promptRoot.localScale = Vector3.one * (1f + 0.03f * Mathf.Sin(Time.unscaledTime * 9f) + 0.3f * _promptPunch);
             }
@@ -889,14 +828,19 @@ namespace SpaceJump.UI
                 }
                 else if (_promptEvent.Type == LevelEventType.BeatGroup && now >= _promptEvent.FirstBeatTime - 0.2)
                 {
-                    _promptSub.text = "跳中 " + _promptEvent.BeatsHit + " 下";
+                    _promptSub.text = "擊碎 " + _promptEvent.BeatsHit + " / " + _promptEvent.Beats + " 顆";
                 }
-                else if ((_promptEvent.Type == LevelEventType.Sandstorm || _promptEvent.Type == LevelEventType.RingDive) && now >= _promptEvent.WindowStart)
+                else if (_promptEvent.Type == LevelEventType.Sandstorm && now >= _promptEvent.WindowStart)
                 {
                     int left = Mathf.Max(1, Mathf.CeilToInt((float)(_promptEvent.HoldNeeded - _promptEvent.Held)));
-                    _promptSub.text = (_promptEvent.Type == LevelEventType.Sandstorm ? "不要動　再撐 " : "蹲著　再撐 ") + left + " 秒";
+                    _promptSub.text = "不要跳　再撐 " + left + " 秒";
                 }
-                else if (_promptEvent.Type == LevelEventType.Combo) ShowComboMove(_promptEvent);
+                else if ((_promptEvent.Type == LevelEventType.Alien || _promptEvent.Type == LevelEventType.RingDive)
+                    && now >= _promptEvent.WindowStart && _promptEvent.Progress > 0)
+                {
+                    _promptSub.text = "連跳 " + _promptEvent.Progress + " / " + _promptEvent.Target + "　不要停";
+                }
+                else if (_promptEvent.Type == LevelEventType.Combo) ShowCode(_promptEvent);
             }
 
             // The breather in the middle of the level: nothing to do, and it says so.

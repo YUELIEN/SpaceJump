@@ -126,17 +126,20 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// Saturn: a stretch of the ring goes over at the height of the mecha's head, rock after
-    /// rock between two lines of ice. Stay down in a squat and it passes over; stand up in it
-    /// and the rocks knock on the helmet.
+    /// Saturn: a stretch of the ring rolls by under the mecha's feet, rock after rock between
+    /// two lines of ice. A run of jumps skips over it; a break in the run and the rocks knock
+    /// on the feet.
     /// </summary>
     public sealed class RingDiveActor : EventActor
     {
         const int Rocks = 16;
         const float Start = -13.5f;
-        const float Edge = 2.4f;        // the front reaches here, the side of the head, as the window opens
+        const float Edge = 2.4f;        // the front reaches here, the side of the feet, as the window opens
         const float Spacing = 1.7f;
-        const float Half = 0.62f;       // half the band's height
+        const float Half = 0.5f;        // half the band's height
+        const float Height = MechaView.FeetY - 0.15f;   // just under the soles: a hop clears it
+        // In front of the legs, so the rocks are seen rolling past them and not through them.
+        static Vector3 Near => SpaceView.TowardCamera * 1.6f;
 
         readonly Transform[] _rocks = new Transform[Rocks];
         readonly float[] _lift = new float[Rocks];
@@ -144,8 +147,6 @@ namespace SpaceJump.View
         readonly bool[] _entered = new bool[Rocks];
         const float Loop = Rocks * Spacing;   // 27.2: just over the width of the screen
         readonly LineRenderer[] _edges = new LineRenderer[2];
-        double _lastHeld;
-        float _knock;
 
         public static RingDiveActor Create(Transform stage, ActiveEvent e)
         {
@@ -199,7 +200,7 @@ namespace SpaceJump.View
                 bool show = _entered[i] && across < 13.5f;
                 _rocks[i].gameObject.SetActive(show);
                 if (!show) continue;
-                _rocks[i].position = SpaceView.Beside(across, StageView.SatelliteHeight + _lift[i]);
+                _rocks[i].position = SpaceView.Beside(across, Height + _lift[i]) + Near;
                 _rocks[i].Rotate(Vector3.Cross(SpaceView.Across, Vector3.up), -200f * Time.deltaTime, Space.World);
             }
 
@@ -210,42 +211,43 @@ namespace SpaceJump.View
                 bool show = left < right;
                 _edges[k].gameObject.SetActive(show);
                 if (!show) continue;
-                float y = StageView.SatelliteHeight + (k == 0 ? Half : -Half);
-                _edges[k].SetPosition(0, SpaceView.Beside(left, y));
-                _edges[k].SetPosition(1, SpaceView.Beside(right, y));
+                float y = Height + (k == 0 ? Half : -Half);
+                _edges[k].SetPosition(0, SpaceView.Beside(left, y) + Near);
+                _edges[k].SetPosition(1, SpaceView.Beside(right, y) + Near);
             }
+        }
 
-            // Standing up in the ring: the rocks knock on the helmet.
-            if (!Resolved && now >= Event.WindowStart)
-            {
-                bool down = Event.Held > _lastHeld;
-                _lastHeld = Event.Held;
-                _knock -= Time.deltaTime;
-                if (!down && _knock <= 0f)
-                {
-                    _knock = 0.4f;
-                    Build.Burst(SpaceView.Beside(Random.Range(-0.8f, 0.8f), StageView.SatelliteHeight - 0.3f), Palette.LemonDark, 7, 2.6f, 0.13f);
-                }
-            }
+        /// <summary>The run was broken: the rocks knock on the feet.</summary>
+        public void Broken(Vector3 feet)
+        {
+            Build.Burst(feet, Palette.LemonDark, 16, 3.2f, 0.14f);
         }
 
         protected override void OnResolved()
         {
-            if (Success) Build.Burst(SpaceView.Beside(0f, StageView.SatelliteHeight), Palette.Glow, 40, 6f, 0.18f);
+            if (Success) Build.Burst(SpaceView.Beside(0f, Height + 1f), Palette.Glow, 40, 6f, 0.18f);
         }
     }
 
     /// <summary>
-    /// The black hole: a lock of gravity with three lamps. Each move done in the order shown
-    /// lights a lamp; with all three lit the lock flies apart into stars.
+    /// The black hole: a lock of gravity with a code of numbers, shown as groups of lamps over
+    /// it (two, one, three). Every jump lights a lamp of the group being jumped; standing still
+    /// after exactly that many sets the group in copper. With every group set the lock flies
+    /// apart into stars.
     /// </summary>
     public sealed class ComboActor : EventActor
     {
         const float Size = 1.9f;
+        const float LampSize = 0.26f;
+        const float LampStep = 0.31f;    // from lamp to lamp in a group
+        const float GroupGap = 0.3f;     // more, from group to group
         BlackHole _hole;
         Transform[] _lamps;
         Renderer[] _lampRenderers;
+        int[] _group;      // which number of the code each lamp belongs to
+        int[] _place;      // and which jump of that number it is
         float[] _pop;
+        float _shake;
 
         public static ComboActor Create(Transform stage, ActiveEvent e)
         {
@@ -255,28 +257,48 @@ namespace SpaceJump.View
             a._hole = BlackHole.Create(a.transform, "Hole", 2.5f);
             a._hole.transform.localScale = Vector3.one * 0.6f;
 
-            int n = e.Moves.Length;
+            int n = 0;
+            foreach (int count in e.Code) n += count;
+            float width = (n - 1) * LampStep + (e.Code.Length - 1) * GroupGap;
             a._lamps = new Transform[n];
             a._lampRenderers = new Renderer[n];
+            a._group = new int[n];
+            a._place = new int[n];
             a._pop = new float[n];
-            for (int i = 0; i < n; i++)
+            int at = 0;
+            float x = width * 0.5f;   // in the order to jump them: left to right on the screen
+            for (int g = 0; g < e.Code.Length; g++)
             {
-                // In a row over the lock, in the order the moves are to be done: left to right on the screen.
-                float x = (i - (n - 1) * 0.5f) * -0.62f;
-                a._lamps[i] = Build.Part(PrimitiveType.Sphere, "Lamp" + i, a.transform, "StoneDark", new Vector3(x, 1.65f, 0f), Vector3.one * 0.34f);
-                a._lampRenderers[i] = a._lamps[i].GetComponent<Renderer>();
-                a._lampRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                for (int k = 0; k < e.Code[g]; k++, at++)
+                {
+                    a._lamps[at] = Build.Part(PrimitiveType.Sphere, "Lamp" + at, a.transform, "StoneDark", new Vector3(x, 1.65f, 0f), Vector3.one * LampSize);
+                    a._lampRenderers[at] = a._lamps[at].GetComponent<Renderer>();
+                    a._lampRenderers[at].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    a._group[at] = g;
+                    a._place[at] = k;
+                    x -= LampStep;
+                }
+                x -= GroupGap;
             }
             return a;
         }
 
-        /// <summary>A move was done: its lamp lights.</summary>
+        /// <summary>A number was jumped and stood on: its lamps set.</summary>
         public void Step()
         {
-            int i = Mathf.Clamp(Event.MovesDone - 1, 0, _lamps.Length - 1);
-            _lampRenderers[i].sharedMaterial = Mats.Get("Copper");
-            _pop[i] = 1f;
-            Build.Burst(_lamps[i].position, Palette.Copper, 14, 3f, 0.14f);
+            int done = Event.CodeDone - 1;
+            for (int i = 0; i < _lamps.Length; i++)
+            {
+                if (_group[i] != done) continue;
+                _pop[i] = 1f;
+                Build.Burst(_lamps[i].position, Palette.Copper, 8, 3f, 0.14f);
+            }
+        }
+
+        /// <summary>A number was jumped wrong: its lamps go out, to be jumped again.</summary>
+        public void Broken()
+        {
+            _shake = 0.4f;
         }
 
         public override bool IsGone(double now) { return Resolved && now - ResolvedAt > 1.8; }
@@ -284,16 +306,22 @@ namespace SpaceJump.View
         public override void Tick(double now)
         {
             float appear = Mathf.Clamp01((float)(now - Event.StartTime) / 0.5f);
-            // The lock turns faster with every lamp lit.
-            _hole.Spin = 1f + Event.MovesDone;
+            // The lock turns faster with every number set.
+            _hole.Spin = 1f + Event.CodeDone;
+            _shake = Mathf.MoveTowards(_shake, 0f, Time.deltaTime);
+            bool tooMany = !Resolved && Event.Progress > Event.Target;
             for (int i = 0; i < _lamps.Length; i++)
             {
                 _pop[i] = Mathf.MoveTowards(_pop[i], 0f, Time.deltaTime * 4f);
-                // The lamp for the move to do now beats; the others wait.
-                bool current = !Resolved && i == Event.MovesDone;
-                float beat = current ? 1f + 0.18f * Mathf.Abs(Mathf.Sin(Time.time * 6f)) : 1f;
-                _lamps[i].localScale = Vector3.one * 0.34f * (beat + 0.6f * _pop[i]);
-                if (current) _lampRenderers[i].sharedMaterial = Mats.Get("Chrome");
+                bool set = _group[i] < Event.CodeDone;
+                bool current = !Resolved && _group[i] == Event.CodeDone;
+                // Of the number being jumped: lit as far as it has been jumped, and all of them
+                // blinking when it was one too many.
+                bool lit = current && (tooMany ? Mathf.Repeat(Time.time * 8f, 1f) < 0.5f : _place[i] < Event.Progress);
+                _lampRenderers[i].sharedMaterial = Mats.Get(set ? "Copper" : lit ? "Chrome" : "StoneDark");
+                float beat = current && !lit ? 1f + 0.18f * Mathf.Abs(Mathf.Sin(Time.time * 6f)) : 1f;
+                float wobble = current ? Mathf.Sin(Time.time * 60f) * 0.05f * (_shake / 0.4f) : 0f;
+                _lamps[i].localScale = Vector3.one * LampSize * (beat + 0.6f * _pop[i]) + Vector3.up * wobble;
             }
 
             float bob = Mathf.Sin((float)now * 2.4f) * 0.1f;

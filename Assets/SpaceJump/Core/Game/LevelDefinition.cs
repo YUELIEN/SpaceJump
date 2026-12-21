@@ -13,14 +13,11 @@ namespace SpaceJump.Game
         BlackHoleMonster,
         /// <summary>Mars: a dust storm. Stand still until it has blown past.</summary>
         Sandstorm,
-        /// <summary>Saturn: a stretch of the ring to get under. Stay down in a squat.</summary>
+        /// <summary>Saturn: a stretch of the ring rolling under the feet. Skip over it with a run of jumps.</summary>
         RingDive,
-        /// <summary>The black hole: a lock that opens to three moves done in the order shown.</summary>
+        /// <summary>The black hole: a lock that opens to a code of three numbers, each jumped and then a stop.</summary>
         Combo,
     }
-
-    /// <summary>One move of a combo. The numbers are the digits a level writes its combos with.</summary>
-    public enum ComboMove { Jump = 1, Squat = 2, Hand = 3 }
 
     [Serializable]
     public struct LevelEventDef
@@ -96,18 +93,18 @@ namespace SpaceJump.Game
             return 0.0;
         }
 
-        /// <summary>The moves of a combo written as digits (123: jump, squat, hand).</summary>
-        public static ComboMove[] MovesOf(int digits)
+        /// <summary>The numbers of a lock's code written as digits (213: two jumps, one, three).</summary>
+        public static int[] CodeOf(int digits)
         {
             if (digits <= 0) digits = 123;
-            var moves = new List<ComboMove>();
+            var code = new List<int>();
             for (; digits > 0; digits /= 10)
             {
                 int d = digits % 10;
-                if (d >= 1 && d <= 3) moves.Insert(0, (ComboMove)d);
+                if (d >= 1 && d <= 4) code.Insert(0, d);
             }
-            if (moves.Count == 0) moves.Add(ComboMove.Jump);
-            return moves.ToArray();
+            if (code.Count == 0) code.Add(1);
+            return code.ToArray();
         }
 
         public double BeatInterval => 60.0 / Math.Max(1f, bpm);
@@ -182,7 +179,7 @@ namespace SpaceJump.Game
         static LevelEventDef K(float t, int jumps) { return new LevelEventDef(t, LevelEventType.BlackHoleMonster, jumps); }
         static LevelEventDef D(float t) { return new LevelEventDef(t, LevelEventType.Sandstorm); }
         static LevelEventDef R(float t) { return new LevelEventDef(t, LevelEventType.RingDive); }
-        static LevelEventDef C(float t, int moves) { return new LevelEventDef(t, LevelEventType.Combo, moves); }
+        static LevelEventDef C(float t, int code) { return new LevelEventDef(t, LevelEventType.Combo, code); }
 
         static LevelDefinition Make(string id, float bpm, float duration, float restAt, params LevelEventDef[] events)
         {
@@ -205,7 +202,7 @@ namespace SpaceJump.Game
             return level;
         }
 
-        /// <summary>The Moon: the first trip and the gentlest. Only the three basic moves, the beat and a monster.</summary>
+        /// <summary>The Moon: the first trip and the gentlest. Only the three basic things (jump, stop, a run of jumps), the beat and a monster.</summary>
         public static LevelDefinition CreateMoon()
         {
             return Make("moon", 110f, 155f, 76f,
@@ -213,12 +210,12 @@ namespace SpaceJump.Game
                 M(14f), M(21f), M(28f),
                 // Satellites
                 S(36f), M(42f), S(48f),
-                A(55f),
+                A(54f),
                 // A meteor shower to the beat, then the breather
                 B(63f),
                 M(90f), S(96f), M(102f),
                 B(108f),
-                A(122f),
+                A(121f),
                 // The Moon monster, then the landing
                 K(128f, 30));
         }
@@ -230,48 +227,48 @@ namespace SpaceJump.Game
                 M(12f), M(18f), M(24f), M(29f),
                 D(35f),
                 S(46f), M(51f), S(56f),
-                A(61f),
+                A(60.5f),
                 B(67f),
                 M(92f), M(97f), S(102f),
                 D(107f),
-                M(118f), A(123f),
+                M(118f), A(121f),
                 K(128f, 32));
         }
 
-        /// <summary>Saturn's rings: three showers to the beat, and stretches of ring to squat under.</summary>
+        /// <summary>Saturn's rings: three showers to the beat, and stretches of ring to skip over.</summary>
         public static LevelDefinition CreateSaturn()
         {
             return Make("saturn", 122f, 157f, 78f,
                 M(10f), S(16f),
                 B(22f),
-                R(35f),
-                A(46f),
-                M(51f), M(56f), S(61f),
+                R(33f),
+                A(45f),
+                M(52f), M(56f), S(61f),
                 B(66f),
-                R(91f),
-                M(102f), A(107f),
+                R(90f),
+                M(102f), A(105f),
                 B(112f),
                 S(125f),
                 K(130f, 34));
         }
 
-        /// <summary>The black hole: the fastest, with locks that open to moves done in order, a monster halfway and its king at the end; then home.</summary>
+        /// <summary>The black hole: the fastest, with locks that open to a code of jumps, a monster halfway and its king at the end; then home.</summary>
         public static LevelDefinition CreateBlackHole()
         {
-            return Make("blackhole", 128f, 158f, 70f,
-                M(10f), S(15f),
-                C(20f, 123),
-                A(31f),
-                B(36f),
+            return Make("blackhole", 128f, 160f, 70f,
+                M(10f), S(13f),
+                C(17.5f, 123),
+                A(30.5f),
+                B(37.5f),
                 // The first monster, halfway; then the breather
                 K(48f, 30),
                 C(83f, 213),
-                M(94f), S(99f),
+                M(96f), S(98.5f),
                 B(104f),
-                C(116f, 312),
-                A(127f),
+                C(114.5f, 312),
+                A(127.5f),
                 // The king
-                K(132f, 36));
+                K(134.5f, 36));
         }
     }
 }

@@ -55,3 +55,8 @@ crashlytics-build.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# The rope helper: its project file is kept, its build output is not
+!/Tools/RopeBridge/RopeBridge.csproj
+/Tools/RopeBridge/bin/
+/Tools/RopeBridge/obj/

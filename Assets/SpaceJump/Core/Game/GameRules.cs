@@ -30,15 +30,35 @@ namespace SpaceJump.Game
         // Event windows (seconds)
         public float meteorWindowStart = 0.5f;
         public float meteorWindowEnd = 1.2f;
+        // Satellite: after the warning, no jump until it has gone over. A jump in the first
+        // stopGrace seconds is forgiven: a swing already begun finishes, and the rope reports late.
         public float satelliteLead = 1.5f;
         public float satelliteWindow = 1.5f;
-        public float alienWindow = 3f;
+        public float stopGrace = 0.3f;
 
-        // Beat jumping
-        // A group is a run of things to hit in time with the music, one every beatEvery beats.
-        // A hit is a take-off (not a landing) within the tolerance of its moment: the child is
-        // told to jump when the meteor reaches the ring, and that is what is judged.
+        // A run is jumps one after another with no more than runGap seconds between two of them:
+        // a trip on the rope takes longer than that to get going again.
+        public float runGap = 1f;
+        // Alien friend: a run of alienJumps pulls the saucer aboard. The window leaves room to trip once.
+        public int alienJumps = 5;
+        public float alienWindow = 5.5f;
+
+        // Rhythm jumping
+        // A group is a run of things to hit one after another, a jump each. They come at the
+        // speed the child is skipping at, not the music's: a rope turns at its own speed and
+        // cannot be slowed to a tune. What is judged is keeping that rhythm: a take-off (not a
+        // landing) within the tolerance of its moment hits; stopping, tripping and jumping
+        // unevenly miss. With nobody skipping yet they come to the music.
         public float beatTolerance = 0.2f;
+        /// <summary>And never more than this part of the time from one to the next.</summary>
+        public float beatTolerancePart = 0.35f;
+        /// <summary>The fastest and slowest they come, in seconds from one to the next: 165 and 75 jumps a minute.</summary>
+        public float beatFastest = 0.36f;
+        public float beatSlowest = 0.8f;
+        /// <summary>How far the ones still to come move, at each jump, toward where that jump says they should be (0 to 1).</summary>
+        public float beatFollow = 0.5f;
+        /// <summary>A group is over by the time it would take to the music and this many beats more; a slow skipper gets fewer to hit.</summary>
+        public float beatSlack = 0.5f;
         /// <summary>Beats of music before the first one, to pick up the rhythm.</summary>
         public int beatLeadIn = 4;
         /// <summary>
@@ -48,30 +68,34 @@ namespace SpaceJump.Game
         public int beatEvery = 1;
         public int beatGroupBeats = 16;
         public float beatGroupPass = 0.6f;
-        /// <summary>Seconds subtracted from a take-off time before comparing it with the beat: the camera sees it late.</summary>
-        public float beatLatencyOffset = 0.1f;
+        /// <summary>Seconds subtracted from a jump's time before comparing it with its moment: the rope reports about ten times a second, and the report takes a moment to arrive.</summary>
+        public float beatLatencyOffset = 0.15f;
 
         // Black hole monster
         public int monsterTarget = 30;
         public float monsterSeconds = 20f;
 
         // Dust storm (Mars): after the warning, stand still for stillSeconds in one go. A jump
-        // or a squat starts the count again, and the window leaves room for one such slip.
+        // starts the count again, and the window leaves room for one such slip.
         public float stillLead = 1.5f;
         public float stillSeconds = 3f;
         public float stillWindow = 7f;
 
-        // Ring dive (Saturn): after the warning, be down in a squat for ringSeconds in all.
-        // Coming up for a moment does not lose what has been done.
+        // Ring (Saturn): after the warning the ring's rocks roll under the feet. A run of
+        // ringJumps skips over them; the window leaves room to trip once and start the run again.
         public float ringLead = 1.5f;
-        public float ringSeconds = 3f;
-        public float ringWindow = 6.5f;
+        public int ringJumps = 8;
+        public float ringWindow = 9f;
 
-        // Combo (black hole): this long for all of its moves.
-        public float comboWindow = 8f;
+        // Number lock (black hole): a code such as 2-1-3. Jump the first number, stop, jump the
+        // second, stop, jump the third, stop. Standing for comboPause seconds ends a number; one
+        // jumped wrong is jumped again. comboLead is the time to read the code before it counts.
+        public float comboLead = 1f;
+        public float comboWindow = 10.5f;
+        public float comboPause = 1f;
 
-        // Stars. The jump counts are for a level of about two and a half minutes: 40 and 80 are
-        // what the events alone ask for, give or take, so three stars takes jumping in between too.
+        // Stars. The jump counts are for a level of about two and a half minutes: the events
+        // alone ask for 60 to 90, so three stars takes some jumping in between too.
         public float star2Rate = 0.5f;
         public int star2Jumps = 40;
         public float star3Rate = 0.8f;
