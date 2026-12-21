@@ -708,7 +708,10 @@ namespace SpaceJump.View
         /// <summary>The ring of rescued saucers: how many are in it and how far round it has turned, in degrees.</summary>
         public sealed class Fleet
         {
-            public int Count;
+            /// <summary>As many as the ring holds, and as have a place to set down. On the endless trip more than that are waved in: the one longest in the ring then goes home.</summary>
+            public const int Most = 8;
+            public readonly List<AlienActor> Members = new List<AlienActor>();
+            public int Count => Members.Count;
             public float Angle;
             /// <summary>0 in the ring, 1 set down on the ground beside the mecha.</summary>
             public float Landing;
@@ -720,11 +723,15 @@ namespace SpaceJump.View
         const float Outside = 2.1f;            // its size while it waits to be waved in
         const float InRing = 1.8f;             // and in the ring
         const float JoinTime = 1.4f;
+        const float LeaveTime = 1.6f;
         Transform _arm;
         Transform _saucer;
         MechaView _mecha;
         Fleet _fleet;
         int _slot;
+        bool _leaving;          // its place in the ring has gone to a newer friend
+        double _leftAt = -1;
+        Vector3 _leftFrom;
         float _offset;       // where in the ring it is, in degrees ahead of the ring's own turning
         Vector3 _centre, _joinFrom;
         Color _colour;
@@ -790,7 +797,13 @@ namespace SpaceJump.View
         public void Join(Fleet fleet)
         {
             _fleet = fleet;
-            _slot = fleet.Count++;
+            fleet.Members.Add(this);
+            if (fleet.Members.Count > Fleet.Most)
+            {
+                fleet.Members[0]._leaving = true;
+                fleet.Members.RemoveAt(0);
+            }
+            for (int i = 0; i < fleet.Members.Count; i++) fleet.Members[i]._slot = i;
         }
 
         protected override void OnResolved()
@@ -819,6 +832,18 @@ namespace SpaceJump.View
             float bob = Mathf.Sin(Time.time * 4f) * 0.07f;
             _arm.localEulerAngles = new Vector3(0f, 0f, Mathf.Sin(Time.time * 11f) * 28f);
             _saucer.Rotate(0f, 140f * Time.deltaTime, 0f, Space.Self);
+
+            if (_leaving)
+            {
+                // Home it goes: up and away, with a last wave.
+                if (_leftAt < 0) { _leftAt = now; _leftFrom = transform.position; }
+                float away = Mathf.Clamp01((float)(now - _leftAt) / LeaveTime);
+                away = away * away;
+                transform.position = _leftFrom + (Vector3.up * 11f + SpaceView.Across * -5f) * away;
+                transform.localScale = Vector3.one * InRing * Mathf.Lerp(1f, 0.4f, away);
+                transform.localEulerAngles = new Vector3(0f, 225f, 14f);
+                return;
+            }
 
             if (Resolved && Success && _fleet != null)
             {
@@ -881,8 +906,12 @@ namespace SpaceJump.View
 
         const float SaucerStands = 0.7f;   // how far its middle is above the ground when it is down
 
-        // A rescued alien stays in the ring for the rest of the run.
-        public override bool IsGone(double now) { return Resolved && !Success && now - ResolvedAt > 1.3; }
+        // A rescued alien stays in the ring for the rest of the run, unless the ring is full and it goes home.
+        public override bool IsGone(double now)
+        {
+            if (_leaving) return _leftAt >= 0 && now - _leftAt > LeaveTime;
+            return Resolved && !Success && now - ResolvedAt > 1.3;
+        }
     }
 
     /// <summary>

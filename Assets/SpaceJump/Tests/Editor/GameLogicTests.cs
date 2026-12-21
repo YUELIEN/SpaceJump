@@ -641,6 +641,7 @@ namespace SpaceJump.Tests
             for (; t < 420; t += 0.05)
             {
                 _runner.Tick(t);
+                Assert.LessOrEqual(_runner.Active.Count, 1, "two things at once at " + t);
                 bool now = _level.IsResting(t);
                 if (now && !resting)
                 {
