@@ -397,26 +397,13 @@ namespace SpaceJump.Tests
                 // Each of the later three has one kind of event only it has; the Moon has none of them.
                 var special = new Dictionary<string, LevelEventType>
                 {
-                    { "mars", LevelEventType.Sandstorm }, { "saturn", LevelEventType.RingDive }, { "blackhole", LevelEventType.Combo },
+                    { "mars", LevelEventType.Sandstorm }, { "saturn", LevelEventType.RingDive }, { "blackhole", LevelEventType.Sprint },
                 };
                 foreach (KeyValuePair<string, LevelEventType> pair in special)
                 {
                     int count = level.events.FindAll(x => x.type == pair.Value).Count;
                     if (pair.Key == id) Assert.GreaterOrEqual(count, 2, id + " has its own event at least twice");
                     else Assert.AreEqual(0, count, id + " has no " + pair.Value);
-                }
-                foreach (LevelEventDef def in level.events)
-                {
-                    if (def.type != LevelEventType.Combo) continue;
-                    int[] code = LevelDefinition.CodeOf(def.amount);
-                    Assert.AreEqual(3, code.Length);
-                    int jumps = 0;
-                    foreach (int n in code)
-                    {
-                        Assert.That(n, Is.InRange(1, 3), "a number of a lock's code is small enough to count while jumping");
-                        jumps += n;
-                    }
-                    Assert.LessOrEqual(jumps, 6);
                 }
                 Assert.AreEqual(LevelEventType.BlackHoleMonster, level.events[level.events.Count - 1].type);
                 for (int i = 1; i < level.events.Count; i++) Assert.Greater(level.events[i].time, level.events[i - 1].time);
@@ -609,63 +596,92 @@ namespace SpaceJump.Tests
             Assert.IsFalse(_resolved[0].Success);
         }
 
-        // Jump so many times half a second apart, then stand until the number is taken (or refused).
-        double JumpThenStand(int jumps, double t)
+        [Test]
+        public void Sprint_EnoughJumpsInItsSeconds_BurstsTheLock()
         {
-            for (int i = 0; i < jumps; i++, t += 0.5)
+            Build(new LevelEventDef(1f, LevelEventType.Sprint));
+            _rules.energyMax = 100;
+            _runner.Tick(1.0);
+            ActiveEvent sprint = _runner.Active[0];
+            // Nobody has skipped yet: it asks for what 110 a minute gives.
+            Assert.AreEqual(10, sprint.Target);
+            Assert.AreEqual(sprint.WindowStart + _rules.sprintSeconds, sprint.WindowEnd, 1e-9);
+            // A jump before it opens does not count.
+            _runner.OnMotion(MotionType.JumpLand, sprint.WindowStart - 0.2);
+            Assert.AreEqual(0, sprint.Progress);
+            double t = sprint.WindowStart + 0.3;
+            for (int i = 0; i < sprint.Target; i++, t += 0.5)
+            {
+                Assert.AreEqual(0, _resolved.Count);
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpLand, t);
+            }
+            Assert.IsTrue(_resolved[0].Success);
+            Assert.AreEqual((sprint.Target + 1) * _rules.scoreJump + _rules.scoreSprint, _score.Score);
+        }
+
+        [Test]
+        public void Sprint_TooSlow_Fails()
+        {
+            Build(new LevelEventDef(1f, LevelEventType.Sprint));
+            _runner.Tick(1.0);
+            ActiveEvent sprint = _runner.Active[0];
+            for (double t = sprint.WindowStart + 0.3; t < sprint.WindowEnd; t += 0.9)
             {
                 _runner.Tick(t);
                 _runner.OnMotion(MotionType.JumpLand, t);
             }
-            t += _rules.comboPause - 0.4;
-            _runner.Tick(t);
-            return t + 0.1;
-        }
-
-        [Test]
-        public void Lock_EachNumberJumpedAndStoodOn_Opens_AndAWrongNumberIsJumpedAgain()
-        {
-            Build(new LevelEventDef(1f, LevelEventType.Combo, 213));
-            _rules.energyMax = 100;
-            int steps = 0, wrong = 0;
-            _runner.ComboStep += e => steps++;
-            _runner.RunBroken += e => wrong++;
-            _runner.Tick(1.0);
-            ActiveEvent combo = _runner.Active[0];
-            CollectionAssert.AreEqual(new[] { 2, 1, 3 }, combo.Code);
-            Assert.AreEqual(2, combo.Target);
-            // A jump while the code is still being read does not count.
-            _runner.OnMotion(MotionType.JumpLand, combo.WindowStart - 0.2);
-            Assert.AreEqual(0, combo.Progress);
-            // Three jumps where two were asked: refused once stood on, and jumped again.
-            double t = JumpThenStand(3, combo.WindowStart + 0.1);
-            Assert.AreEqual(1, wrong);
-            Assert.AreEqual(0, combo.CodeDone);
-            Assert.AreEqual(0, combo.Progress);
-            t = JumpThenStand(2, t);
-            Assert.AreEqual(1, combo.CodeDone);
-            Assert.AreEqual(1, combo.Target);
-            t = JumpThenStand(1, t);
-            Assert.AreEqual(2, combo.CodeDone);
-            Assert.AreEqual(0, _resolved.Count);
-            JumpThenStand(3, t);
-            Assert.AreEqual(3, steps);
-            Assert.AreEqual(1, wrong);
-            Assert.IsTrue(_resolved[0].Success);
-            Assert.AreEqual(10 * _rules.scoreJump + _rules.scoreCombo, _score.Score);
-        }
-
-        [Test]
-        public void Lock_NotFinishedInTime_Fails()
-        {
-            Build(new LevelEventDef(1f, LevelEventType.Combo, 123));
-            _runner.Tick(1.0);
-            ActiveEvent combo = _runner.Active[0];
-            JumpThenStand(1, combo.WindowStart + 0.5);
-            Assert.AreEqual(1, combo.CodeDone);
-            _runner.Tick(combo.WindowEnd + 0.1);
-            Assert.AreEqual(1, _resolved[0].CodeDone);
+            _runner.Tick(sprint.WindowEnd + 0.1);
+            Assert.That(_resolved[0].Progress, Is.InRange(5, sprint.Target - 1));
             Assert.IsFalse(_resolved[0].Success);
+        }
+
+        // How many jumps a sprint asks of somebody who has been skipping at that speed.
+        int SprintTargetFor(double gap)
+        {
+            Build(new LevelEventDef(8f, LevelEventType.Sprint));
+            for (double t = 0.2; t < 8.0; t += gap)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpStart, t);
+                _runner.OnMotion(MotionType.JumpLand, t + 0.2);
+            }
+            _runner.Tick(8.0);
+            int target = _runner.Active[0].Target;
+            Object.DestroyImmediate(_level);
+            _level = null;
+            return target;
+        }
+
+        [Test]
+        public void Sprint_AsksALittleMoreThanTheSkippersUsualSpeedGives()
+        {
+            Assert.AreEqual(12, SprintTargetFor(0.47));   // 128 a minute: 12.8 in six seconds
+            Assert.AreEqual(9, SprintTargetFor(0.63));    // 95 a minute: 9.5
+            Assert.AreEqual(_rules.sprintJumpsMax, SprintTargetFor(0.33));
+            Assert.AreEqual(_rules.sprintJumpsMin, SprintTargetFor(0.8));
+        }
+
+        [Test]
+        public void Sprint_GoingFlatOut_DoesNotRaiseWhatTheNextOneAsks()
+        {
+            Build(new LevelEventDef(6f, LevelEventType.Sprint), new LevelEventDef(16f, LevelEventType.Sprint));
+            var targets = new List<int>();
+            _runner.EventStarted += e => targets.Add(e.Target);
+            double t = 0.2;
+            while (t < 24)
+            {
+                _runner.Tick(t);
+                _runner.OnMotion(MotionType.JumpStart, t);
+                _runner.OnMotion(MotionType.JumpLand, t + 0.15);
+                // Half a second apart as a rule, and as fast as can be while a lock is up.
+                bool flatOut = _runner.Active.Count > 0 && t >= _runner.Active[0].WindowStart;
+                t += flatOut ? 0.38 : 0.5;
+            }
+            Assert.AreEqual(2, targets.Count);
+            Assert.AreEqual(11, targets[0]);
+            Assert.AreEqual(targets[0], targets[1]);
+            Assert.AreEqual(2, _resolved.FindAll(e => e.Success).Count);
         }
 
         [Test]
@@ -724,16 +740,10 @@ namespace SpaceJump.Tests
                     Assert.AreEqual(wave.Theme, e.theme);
                     same = k > 0 && e.type == wave.Events[k - 1].type ? same + 1 : 1;
                     if (wave.Theme != "moon") Assert.LessOrEqual(same, 2, "three the same running in wave " + i);
-                    if (e.type == LevelEventType.Combo)
-                    {
-                        int[] code = LevelDefinition.CodeOf(e.amount);
-                        Assert.AreEqual(3, code.Length);
-                        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, code);
-                    }
                 }
                 // Its own thing, its monster last, and a breather before the next.
                 LevelEventType own = wave.Theme == "mars" ? LevelEventType.Sandstorm : wave.Theme == "saturn" ? LevelEventType.RingDive
-                    : wave.Theme == "blackhole" ? LevelEventType.Combo : LevelEventType.Meteor;
+                    : wave.Theme == "blackhole" ? LevelEventType.Sprint : LevelEventType.Meteor;
                 Assert.IsTrue(wave.Events.Exists(e => e.type == own));
                 LevelEventDef last = wave.Events[wave.Events.Count - 1];
                 Assert.AreEqual(LevelEventType.BlackHoleMonster, last.type);
@@ -833,9 +843,8 @@ namespace SpaceJump.Tests
                                 if (!e.BeatHit[b] && System.Math.Abs(t - (e.FirstBeatTime + b * e.BeatInterval)) < 0.03) _runner.OnMotion(MotionType.JumpStart, t);
                             break;
                         case LevelEventType.BlackHoleMonster: _runner.OnMotion(MotionType.JumpLand, t); break;
-                        case LevelEventType.Combo:
-                            // The number, then standing until it is taken.
-                            if (e.Progress >= e.Target || t - lastJump < 0.5) break;
+                        case LevelEventType.Sprint:
+                            if (t - lastJump < 0.4) break;
                             lastJump = t;
                             _runner.OnMotion(MotionType.JumpLand, t);
                             break;

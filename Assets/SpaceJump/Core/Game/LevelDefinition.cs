@@ -16,7 +16,7 @@ namespace SpaceJump.Game
         /// <summary>Saturn: a stretch of the ring rolling under the feet. Skip over it with a run of jumps.</summary>
         RingDive,
         /// <summary>The black hole: a lock that opens to a code of three numbers, each jumped and then a stop.</summary>
-        Combo,
+        Sprint,
     }
 
     [Serializable]
@@ -93,20 +93,6 @@ namespace SpaceJump.Game
             return 0.0;
         }
 
-        /// <summary>The numbers of a lock's code written as digits (213: two jumps, one, three).</summary>
-        public static int[] CodeOf(int digits)
-        {
-            if (digits <= 0) digits = 123;
-            var code = new List<int>();
-            for (; digits > 0; digits /= 10)
-            {
-                int d = digits % 10;
-                if (d >= 1 && d <= 4) code.Insert(0, d);
-            }
-            if (code.Count == 0) code.Add(1);
-            return code.ToArray();
-        }
-
         public double BeatInterval => 60.0 / Math.Max(1f, bpm);
         public LevelInfo Info => InfoOf(levelId);
 
@@ -179,7 +165,7 @@ namespace SpaceJump.Game
         static LevelEventDef K(float t, int jumps) { return new LevelEventDef(t, LevelEventType.BlackHoleMonster, jumps); }
         static LevelEventDef D(float t) { return new LevelEventDef(t, LevelEventType.Sandstorm); }
         static LevelEventDef R(float t) { return new LevelEventDef(t, LevelEventType.RingDive); }
-        static LevelEventDef C(float t, int code) { return new LevelEventDef(t, LevelEventType.Combo, code); }
+        static LevelEventDef C(float t) { return new LevelEventDef(t, LevelEventType.Sprint); }
 
         static LevelDefinition Make(string id, float bpm, float duration, float restAt, params LevelEventDef[] events)
         {
@@ -252,20 +238,22 @@ namespace SpaceJump.Game
                 K(130f, 34));
         }
 
-        /// <summary>The black hole: the fastest, with locks that open to a code of jumps, a monster halfway and its king at the end; then home.</summary>
+        /// <summary>The black hole: the fastest, with locks of gravity to burst open by skipping flat out, a monster halfway and its king at the end; then home.</summary>
         public static LevelDefinition CreateBlackHole()
         {
             return Make("blackhole", 128f, 160f, 70f,
                 M(10f), S(13f),
-                C(17.5f, 123),
+                C(17.5f),
+                M(26.5f),
                 A(30.5f),
                 B(37.5f),
                 // The first monster, halfway; then the breather
                 K(48f, 30),
-                C(83f, 213),
+                C(83f),
                 M(96f), S(98.5f),
                 B(104f),
-                C(114.5f, 312),
+                C(114.5f),
+                M(123.5f),
                 A(127.5f),
                 // The king
                 K(134.5f, 36));

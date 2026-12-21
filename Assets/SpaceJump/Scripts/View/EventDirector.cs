@@ -61,7 +61,6 @@ namespace SpaceJump.View
             _runner.EventResolved += OnEventResolved;
             _runner.BeatHit += OnBeatHit;
             _runner.MonsterProgress += OnMonsterProgress;
-            _runner.ComboStep += OnComboStep;
             _runner.StillBroken += OnStillBroken;
             _runner.RunStep += OnRunStep;
             _runner.RunBroken += OnRunBroken;
@@ -81,7 +80,7 @@ namespace SpaceJump.View
                 case LevelEventType.BlackHoleMonster: actor = MonsterActor.Create(_stage, e, Rewards.MonsterOf(e.Theme, e.Ordinal)); break;
                 case LevelEventType.Sandstorm: actor = SandstormActor.Create(_stage, e); break;
                 case LevelEventType.RingDive: actor = RingDiveActor.Create(_stage, e); break;
-                case LevelEventType.Combo: actor = ComboActor.Create(_stage, e); break;
+                case LevelEventType.Sprint: actor = SprintActor.Create(_stage, e); break;
                 case LevelEventType.BeatGroup:
                     _beatGroup = e;
                     _flow.Audio.SetDrums(true);
@@ -145,12 +144,6 @@ namespace SpaceJump.View
             if (_actors.TryGetValue(e, out EventActor actor)) Build.Burst(actor.transform.position, Palette.Copper, 6, 1.5f, 0.08f);
         }
 
-        void OnComboStep(ActiveEvent e)
-        {
-            _flow.Audio.Play(Sfx.BeatHit);
-            if (_actors.TryGetValue(e, out EventActor actor) && actor is ComboActor combo) combo.Step();
-        }
-
         void OnStillBroken(ActiveEvent e)
         {
             _flow.Audio.Play(Sfx.Tick);
@@ -163,6 +156,7 @@ namespace SpaceJump.View
             if (!_actors.TryGetValue(e, out EventActor actor)) return;
             if (actor is RingDiveActor) Build.Burst(_mecha.Feet, Palette.LemonDark, 8, 2.4f, 0.1f);
             else if (actor is AlienActor) Build.Burst(actor.transform.position, Palette.Glow, 6, 1.6f, 0.08f);
+            else if (actor is SprintActor sprint) sprint.Step();
         }
 
         void OnRunBroken(ActiveEvent e)
@@ -170,7 +164,6 @@ namespace SpaceJump.View
             _flow.Audio.Play(Sfx.Tick);
             if (!_actors.TryGetValue(e, out EventActor actor)) return;
             if (actor is RingDiveActor ring) ring.Broken(_mecha.Feet);
-            else if (actor is ComboActor combo) combo.Broken();
         }
 
         void OnJumpCounted(int points)

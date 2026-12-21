@@ -230,75 +230,50 @@ namespace SpaceJump.View
     }
 
     /// <summary>
-    /// The black hole: a lock of gravity with a code of numbers, shown as groups of lamps over
-    /// it (two, one, three). Every jump lights a lamp of the group being jumped; standing still
-    /// after exactly that many sets the group in copper. With every group set the lock flies
-    /// apart into stars.
+    /// The black hole: a lock of gravity with a ring of lamps round it, one for every jump it
+    /// takes. Skipping flat out lights them one after another and spins the lock faster; with
+    /// the ring full the lock flies apart into stars. Out of time, it sinks back into the dark.
     /// </summary>
-    public sealed class ComboActor : EventActor
+    public sealed class SprintActor : EventActor
     {
         const float Size = 1.9f;
-        const float LampSize = 0.26f;
-        const float LampStep = 0.31f;    // from lamp to lamp in a group
-        const float GroupGap = 0.3f;     // more, from group to group
+        const float LampSize = 0.2f;
+        const float Ring = 1.72f;        // just outside the disc
         BlackHole _hole;
         Transform[] _lamps;
         Renderer[] _lampRenderers;
-        int[] _group;      // which number of the code each lamp belongs to
-        int[] _place;      // and which jump of that number it is
         float[] _pop;
-        float _shake;
 
-        public static ComboActor Create(Transform stage, ActiveEvent e)
+        public static SprintActor Create(Transform stage, ActiveEvent e)
         {
-            ComboActor a = Make<ComboActor>(stage, "GravityLock", e);
+            SprintActor a = Make<SprintActor>(stage, "GravityLock", e);
             a.transform.localPosition = StageView.MonsterSpot + Vector3.up * 0.1f;
             a.transform.localEulerAngles = new Vector3(0f, 225f, 0f);
             a._hole = BlackHole.Create(a.transform, "Hole", 2.5f);
             a._hole.transform.localScale = Vector3.one * 0.6f;
 
-            int n = 0;
-            foreach (int count in e.Code) n += count;
-            float width = (n - 1) * LampStep + (e.Code.Length - 1) * GroupGap;
+            int n = Mathf.Max(1, e.Target);
             a._lamps = new Transform[n];
             a._lampRenderers = new Renderer[n];
-            a._group = new int[n];
-            a._place = new int[n];
             a._pop = new float[n];
-            int at = 0;
-            float x = width * 0.5f;   // in the order to jump them: left to right on the screen
-            for (int g = 0; g < e.Code.Length; g++)
+            for (int i = 0; i < n; i++)
             {
-                for (int k = 0; k < e.Code[g]; k++, at++)
-                {
-                    a._lamps[at] = Build.Part(PrimitiveType.Sphere, "Lamp" + at, a.transform, "StoneDark", new Vector3(x, 1.65f, 0f), Vector3.one * LampSize);
-                    a._lampRenderers[at] = a._lamps[at].GetComponent<Renderer>();
-                    a._lampRenderers[at].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    a._group[at] = g;
-                    a._place[at] = k;
-                    x -= LampStep;
-                }
-                x -= GroupGap;
+                // From the top, round the way a clock goes as the screen shows it.
+                float angle = i * Mathf.PI * 2f / n;
+                var at = new Vector3(-Mathf.Sin(angle) * Ring, Mathf.Cos(angle) * Ring, 0f);
+                a._lamps[i] = Build.Part(PrimitiveType.Sphere, "Lamp" + i, a.transform, "StoneDark", at, Vector3.one * LampSize);
+                a._lampRenderers[i] = a._lamps[i].GetComponent<Renderer>();
+                a._lampRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             return a;
         }
 
-        /// <summary>A number was jumped and stood on: its lamps set.</summary>
+        /// <summary>A jump counted: the next lamp is lit.</summary>
         public void Step()
         {
-            int done = Event.CodeDone - 1;
-            for (int i = 0; i < _lamps.Length; i++)
-            {
-                if (_group[i] != done) continue;
-                _pop[i] = 1f;
-                Build.Burst(_lamps[i].position, Palette.Copper, 8, 3f, 0.14f);
-            }
-        }
-
-        /// <summary>A number was jumped wrong: its lamps go out, to be jumped again.</summary>
-        public void Broken()
-        {
-            _shake = 0.4f;
+            int i = Mathf.Clamp(Event.Progress - 1, 0, _lamps.Length - 1);
+            _pop[i] = 1f;
+            Build.Burst(_lamps[i].position, Palette.Copper, 6, 2.4f, 0.12f);
         }
 
         public override bool IsGone(double now) { return Resolved && now - ResolvedAt > 1.8; }
@@ -306,22 +281,17 @@ namespace SpaceJump.View
         public override void Tick(double now)
         {
             float appear = Mathf.Clamp01((float)(now - Event.StartTime) / 0.5f);
-            // The lock turns faster with every number set.
-            _hole.Spin = 1f + Event.CodeDone;
-            _shake = Mathf.MoveTowards(_shake, 0f, Time.deltaTime);
-            bool tooMany = !Resolved && Event.Progress > Event.Target;
+            // The lock turns faster with every lamp lit.
+            _hole.Spin = 1f + 5f * Event.Progress / Mathf.Max(1, Event.Target);
+            bool open = !Resolved && now >= Event.WindowStart;
             for (int i = 0; i < _lamps.Length; i++)
             {
                 _pop[i] = Mathf.MoveTowards(_pop[i], 0f, Time.deltaTime * 4f);
-                bool set = _group[i] < Event.CodeDone;
-                bool current = !Resolved && _group[i] == Event.CodeDone;
-                // Of the number being jumped: lit as far as it has been jumped, and all of them
-                // blinking when it was one too many.
-                bool lit = current && (tooMany ? Mathf.Repeat(Time.time * 8f, 1f) < 0.5f : _place[i] < Event.Progress);
-                _lampRenderers[i].sharedMaterial = Mats.Get(set ? "Copper" : lit ? "Chrome" : "StoneDark");
-                float beat = current && !lit ? 1f + 0.18f * Mathf.Abs(Mathf.Sin(Time.time * 6f)) : 1f;
-                float wobble = current ? Mathf.Sin(Time.time * 60f) * 0.05f * (_shake / 0.4f) : 0f;
-                _lamps[i].localScale = Vector3.one * LampSize * (beat + 0.6f * _pop[i]) + Vector3.up * wobble;
+                bool lit = i < Event.Progress;
+                bool next = open && i == Event.Progress;
+                _lampRenderers[i].sharedMaterial = Mats.Get(lit ? "Copper" : next ? "Chrome" : "StoneDark");
+                float beat = next ? 1f + 0.25f * Mathf.Abs(Mathf.Sin(Time.time * 9f)) : 1f;
+                _lamps[i].localScale = Vector3.one * LampSize * (beat + 0.8f * _pop[i]);
             }
 
             float bob = Mathf.Sin((float)now * 2.4f) * 0.1f;

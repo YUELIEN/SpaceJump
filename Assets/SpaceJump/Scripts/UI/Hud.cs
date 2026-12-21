@@ -61,7 +61,6 @@ namespace SpaceJump.UI
         Image _promptIcon;
         RectTransform _promptRoot;
         Sprite _iconUp, _iconStar, _iconDisc, _iconStand;
-        readonly TextMeshProUGUI[] _codeDigits = new TextMeshProUGUI[4];
         bool _restPrompt;
         float _jumpPunch, _comboPunch, _promptPunch;
         ActiveEvent _promptEvent;
@@ -366,13 +365,6 @@ namespace SpaceJump.UI
             UiKit.Place(_promptText.rectTransform, new Vector2(0f, 1f), new Vector2(180f, -14f), new Vector2(450f, 96f));
             _promptSub = UiKit.Label("Sub", promptBg.transform, "", 36f, Palette.StoneDark, TextAlignmentOptions.Left);
             UiKit.Place(_promptSub.rectTransform, new Vector2(0f, 0f), new Vector2(184f, 14f), new Vector2(450f, 48f));
-            // For a number lock: its code in a row, in the order to jump it.
-            for (int i = 0; i < _codeDigits.Length; i++)
-            {
-                _codeDigits[i] = UiKit.Label("Digit" + i, promptBg.transform, "", 60f, Palette.StoneDark);
-                UiKit.Place(_codeDigits[i].rectTransform, new Vector2(0f, 0f), new Vector2(188f + i * 92f, 4f), new Vector2(70f, 70f));
-                _codeDigits[i].gameObject.SetActive(false);
-            }
             _promptRoot.gameObject.SetActive(false);
         }
 
@@ -461,7 +453,7 @@ namespace SpaceJump.UI
             _runner.EventStarted += OnEventStarted;
             _runner.EventResolved += OnEventResolved;
             _runner.JumpCounted += _ => _jumpPunch = 1f;
-            _runner.RunBroken += e => Pop(e.Type == LevelEventType.Combo ? "再跳一次！" : "從頭再來！", Palette.StoneDark, 84f, 0.8f, true);
+            _runner.RunBroken += e => Pop("從頭再來！", Palette.StoneDark, 84f, 0.8f, true);
             _score.BoostStarted += () => Pop("能量全開！", Palette.Copper, 110f, 1.1f, true);
             _shownCombo = 0;
             if (_runner.Endless)
@@ -525,7 +517,7 @@ namespace SpaceJump.UI
                 case LevelEventType.BlackHoleMonster: SetPrompt(_iconUp, "快跳！", "把" + MonsterName(e) + "跳小"); break;
                 case LevelEventType.Sandstorm: SetPrompt(_iconStand, "停住別跳！", "沙塵暴來了"); break;
                 case LevelEventType.RingDive: SetPrompt(_iconUp, "連跳 " + e.Target + " 下！", "跳過土星環的石頭"); break;
-                case LevelEventType.Combo: ShowCode(e); break;
+                case LevelEventType.Sprint: SetPrompt(_iconUp, "衝刺！全力跳！", "把黑洞鎖衝開"); break;
             }
         }
 
@@ -539,28 +531,6 @@ namespace SpaceJump.UI
             _promptIcon.sprite = icon;
             _promptText.text = text;
             _promptSub.text = sub;
-            foreach (TextMeshProUGUI digit in _codeDigits) digit.gameObject.SetActive(false);
-        }
-
-        // A number lock shows what to do now, big, and under it the whole code in order: the
-        // numbers done faded, the one to jump now in copper, the ones to come in grey.
-        void ShowCode(ActiveEvent e)
-        {
-            int at = Mathf.Min(e.CodeDone, e.Code.Length - 1);
-            if (_flow.LevelTime < e.WindowStart) SetPrompt(_iconStand, "看密碼！", "");
-            else if (e.Progress < e.Target) SetPrompt(_iconUp, "跳 " + e.Target + " 下！", "");
-            else if (e.Progress == e.Target) SetPrompt(_iconStand, "停！", "");
-            else SetPrompt(_iconStand, "太多了！", "");
-            for (int i = 0; i < _codeDigits.Length; i++)
-            {
-                bool used = i < e.Code.Length;
-                _codeDigits[i].gameObject.SetActive(used);
-                if (!used) continue;
-                _codeDigits[i].text = e.Code[i].ToString();
-                _codeDigits[i].color = i < e.CodeDone ? Palette.WithAlpha(Palette.Copper, 0.3f)
-                    : i == at ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.7f);
-                _codeDigits[i].rectTransform.localScale = Vector3.one * (i == at ? 1.15f : 0.9f);
-            }
         }
 
         void OnEventResolved(ActiveEvent e)
@@ -577,7 +547,7 @@ namespace SpaceJump.UI
                     : e.Type == LevelEventType.Sandstorm ? "沙塵暴過去了！"
                     : e.Type == LevelEventType.RingDive ? "跳過去了！"
                     : e.Type == LevelEventType.Satellite ? "躲過了！"
-                    : e.Type == LevelEventType.Combo ? "黑洞鎖打開了！"
+                    : e.Type == LevelEventType.Sprint ? "黑洞鎖衝開了！"
                     : e.Type == LevelEventType.BeatGroup ? "節奏高手！" : e.Type == LevelEventType.Meteor ? "擊碎了！" : "漂亮！";
                 // A meteor shower's points were given rock by rock: it has nothing more to add.
                 string points = e.PointsGained > 0 ? "　<size=70%>+" + e.PointsGained + "</size>" : "";
@@ -821,7 +791,7 @@ namespace SpaceJump.UI
                 float breathe = 1f + 0.03f * Mathf.Sin(Time.unscaledTime * 9f);
                 _promptRoot.localScale = Vector3.one * (breathe + 0.3f * _promptPunch);
                 double now = _flow.LevelTime;
-                if (_promptEvent.Type == LevelEventType.BlackHoleMonster)
+                if (_promptEvent.Type == LevelEventType.BlackHoleMonster || (_promptEvent.Type == LevelEventType.Sprint && now >= _promptEvent.WindowStart))
                 {
                     int left = Mathf.Max(0, Mathf.CeilToInt((float)(_promptEvent.WindowEnd - now)));
                     _promptSub.text = _promptEvent.Progress + " / " + _promptEvent.Target + "　剩 " + left + " 秒";
@@ -840,7 +810,6 @@ namespace SpaceJump.UI
                 {
                     _promptSub.text = "連跳 " + _promptEvent.Progress + " / " + _promptEvent.Target + "　不要停";
                 }
-                else if (_promptEvent.Type == LevelEventType.Combo) ShowCode(_promptEvent);
             }
 
             // The breather in the middle of the level: nothing to do, and it says so.

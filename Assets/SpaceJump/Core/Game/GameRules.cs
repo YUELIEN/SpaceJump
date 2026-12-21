@@ -25,7 +25,7 @@ namespace SpaceJump.Game
         public int scoreMonster = 200;
         public int scoreSandstorm = 80;
         public int scoreRingDive = 80;
-        public int scoreCombo = 100;
+        public int scoreSprint = 100;
 
         // Event windows (seconds)
         public float meteorWindowStart = 0.5f;
@@ -87,12 +87,17 @@ namespace SpaceJump.Game
         public int ringJumps = 8;
         public float ringWindow = 9f;
 
-        // Number lock (black hole): a code such as 2-1-3. Jump the first number, stop, jump the
-        // second, stop, jump the third, stop. Standing for comboPause seconds ends a number; one
-        // jumped wrong is jumped again. comboLead is the time to read the code before it counts.
-        public float comboLead = 1f;
-        public float comboWindow = 10.5f;
-        public float comboPause = 1f;
+        // Sprint (black hole): a lock of gravity to burst open by skipping flat out for a few
+        // seconds. It asks for about what the child's usual speed gives in that time, so it has
+        // to be a little faster than usual, whatever usual is.
+        public float sprintLead = 1f;
+        public float sprintSeconds = 6f;
+        /// <summary>The part of the jumps the usual speed would make in sprintSeconds that it asks for.</summary>
+        public float sprintPush = 0.95f;
+        public int sprintJumpsMin = 8;
+        public int sprintJumpsMax = 16;
+        /// <summary>Seconds from jump to jump taken as usual before any have been seen: 110 a minute.</summary>
+        public float usualGap = 0.55f;
 
         // Stars. The jump counts are for a level of about two and a half minutes: the events
         // alone ask for 60 to 90, so three stars takes some jumping in between too.

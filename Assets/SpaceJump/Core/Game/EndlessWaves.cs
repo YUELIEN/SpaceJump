@@ -48,7 +48,7 @@ namespace SpaceJump.Game
                 case LevelEventType.BlackHoleMonster: return rules.monsterSeconds;
                 case LevelEventType.Sandstorm: return rules.stillLead + rules.stillWindow;
                 case LevelEventType.RingDive: return rules.ringLead + rules.ringWindow;
-                case LevelEventType.Combo: return rules.comboLead + rules.comboWindow;
+                case LevelEventType.Sprint: return rules.sprintLead + rules.sprintSeconds;
                 default: return 0f;
             }
         }
@@ -97,7 +97,7 @@ namespace SpaceJump.Game
             {
                 case "mars": Add(LevelEventType.Sandstorm); break;
                 case "saturn": Add(LevelEventType.RingDive); break;
-                case "blackhole": Add(LevelEventType.Combo, Orders[random.Next(Orders.Length)]); break;
+                case "blackhole": Add(LevelEventType.Sprint); break;
                 default: Add(LevelEventType.Meteor); Add(LevelEventType.Meteor); break;
             }
 
@@ -110,7 +110,5 @@ namespace SpaceJump.Game
             return wave;
         }
 
-        // Every order of one, two and three jumps.
-        static readonly int[] Orders = { 123, 132, 213, 231, 312, 321 };
     }
 }
