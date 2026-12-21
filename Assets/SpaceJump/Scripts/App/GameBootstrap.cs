@@ -38,6 +38,12 @@ namespace SpaceJump
 
         void Awake()
         {
+#if !UNITY_EDITOR
+            // Always the whole screen. Windows remembers how the window was the last time, also
+            // from an older version that opened in a small one.
+            if (Screen.fullScreenMode != FullScreenMode.FullScreenWindow || Screen.width != Display.main.systemWidth)
+                Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
+#endif
             Application.targetFrameRate = 60;
 
             var motionConfig = ScriptableObject.CreateInstance<MotionConfig>();
@@ -91,11 +97,36 @@ namespace SpaceJump
             Data.SaveService.Save(Flow.Save);
         }
 
+        /// <summary>Forget which rope is this PC's, and take the nearest one again.</summary>
+        public void ForgetRope()
+        {
+            Flow.Save.settings.rope_name = "";
+            Data.SaveService.Save(Flow.Save);
+            RopeLink.Wanted = "";
+            if (!UsingRope) return;
+            RopeLink.Stop();    // the helper keeps to the rope it has; a new one starts free
+            RopeLink.Start();
+        }
+
+        /// <summary>The name of the rope this PC keeps to; empty before the first one has connected.</summary>
+        public string RopeName => Flow.Save.settings.rope_name ?? "";
+
         void SwitchSource(bool useRope)
         {
             if (useRope)
             {
-                if (_rope == null) _rope = new GameObject("RopePoseSource").AddComponent<RopePoseSource>();
+                if (_rope == null)
+                {
+                    _rope = new GameObject("RopePoseSource").AddComponent<RopePoseSource>();
+                    // The first rope to connect is this PC's from then on.
+                    _rope.Connected = name =>
+                    {
+                        if (Flow.Save.settings.rope_name == name) return;
+                        Flow.Save.settings.rope_name = name;
+                        Data.SaveService.Save(Flow.Save);
+                    };
+                }
+                RopeLink.Wanted = RopeName;
                 Flow.SetSource(_rope);
             }
             else

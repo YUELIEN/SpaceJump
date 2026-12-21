@@ -40,18 +40,28 @@ namespace SpaceJump.Input
                     case RopeState.Connecting: return "找到跳繩了，連線中…";
                     case RopeState.NoBluetooth: return "請打開電腦的藍牙";
                     case RopeState.NoHelper: return "找不到跳繩連線程式";
-                    default: return "打開跳繩的電源，拿到電腦旁邊";
+                    default: return RopeLink.Wanted.Length > 0 ? "打開跳繩 " + RopeLink.Wanted.Substring(5) + " 的電源，拿到電腦旁邊" : "打開跳繩的電源，拿到電腦旁邊";
                 }
             }
         }
 
         public string DeviceLabel => RopeLink.State == RopeState.Ready ? RopeLink.DeviceName : "";
 
+        /// <summary>Called with the name of the rope that has connected, to be remembered as this PC's rope.</summary>
+        public Action<string> Connected;
+        string _told = "";
+
         void Update()
         {
             if (!IsRunning) return;
             RopeLink.Pump();
             bool ready = RopeLink.State == RopeState.Ready;
+            if (!ready) _told = "";
+            else if (_told != RopeLink.DeviceName)
+            {
+                _told = RopeLink.DeviceName;
+                Connected?.Invoke(_told);
+            }
             int jumps = RopeLink.TakeJumps();
             if (ready) _hopper.Add(jumps);
             else _hopper.Clear();

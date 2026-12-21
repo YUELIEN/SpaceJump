@@ -10,6 +10,10 @@
 //   J <count>             the rope's count went up to <count> (one line per jump)
 //
 // It stops when its standard input closes (the game has gone) or when it reads "quit".
+//
+// Which rope: the one named on the command line ("RopeBridge.exe ROPE_1A2B"), and no other.
+// With no name it takes the rope with the strongest signal, which is the one held next to the
+// PC, and from then on only that one: a neighbour's rope is never picked up when ours drops out.
 // Nothing is stored and nothing leaves the PC.
 //
 // The rope is a serial line over Bluetooth: write "<address>,get cycle,0.5\n" and it answers
@@ -31,6 +35,8 @@ static class Program
     static readonly Guid NotifyChar = new Guid("0000d002-0000-1000-8000-00805f9b34fb");
     const string NamePrefix = "ROPE_";
     const double SilenceSeconds = 3.0;    // no report for this long: ask again, then give up
+    const int ChooseMs = 2500;            // with no rope named: listen this long after the first one is heard, then take the nearest
+    static string _want = "";             // the only rope to connect to; empty until one is chosen
 
     static readonly object Out = new object();
     static readonly CancellationTokenSource Quit = new CancellationTokenSource();
@@ -44,9 +50,10 @@ static class Program
         }
     }
 
-    static async Task<int> Main()
+    static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        if (args.Length > 0 && args[0].StartsWith(NamePrefix, StringComparison.Ordinal)) _want = args[0];
         var stdin = new Thread(() =>
         {
             try
@@ -111,10 +118,31 @@ static class Program
     {
         var done = new TaskCompletionSource<Tuple<ulong, string>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
+        var heard = new object();
+        Tuple<ulong, string> best = null;
+        int bestSignal = int.MinValue;
+        bool choosing = false;
         watcher.Received += (w, e) =>
         {
             string name = e.Advertisement.LocalName ?? "";
-            if (name.StartsWith(NamePrefix, StringComparison.Ordinal)) done.TrySetResult(Tuple.Create(e.BluetoothAddress, name));
+            if (!name.StartsWith(NamePrefix, StringComparison.Ordinal)) return;
+            if (_want.Length > 0)
+            {
+                if (name == _want) done.TrySetResult(Tuple.Create(e.BluetoothAddress, name));
+                return;
+            }
+            // No rope chosen yet: there may be several switched on. Take the nearest.
+            lock (heard)
+            {
+                if (e.RawSignalStrengthInDBm > bestSignal)
+                {
+                    bestSignal = e.RawSignalStrengthInDBm;
+                    best = Tuple.Create(e.BluetoothAddress, name);
+                }
+                if (choosing) return;
+                choosing = true;
+            }
+            Task.Delay(ChooseMs).ContinueWith(_ => { lock (heard) done.TrySetResult(best); });
         };
         watcher.Stopped += (w, e) => done.TrySetResult(null);
         watcher.Start();
@@ -182,6 +210,7 @@ static class Program
                         if (!ready)
                         {
                             ready = true;
+                            _want = name;   // this is our rope from now on
                             Say("S ready " + name);
                         }
                         // One line per jump, also when a report was lost and the count skips ahead.

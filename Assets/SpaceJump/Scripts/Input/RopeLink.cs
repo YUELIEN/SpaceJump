@@ -37,6 +37,12 @@ namespace SpaceJump.Input
         /// <summary>The rope's own name ("ROPE_1A2B") once one is found.</summary>
         public static string DeviceName { get; private set; } = "";
 
+        /// <summary>
+        /// The only rope to connect to, by name. Empty: the nearest one, which then becomes it.
+        /// Changing it takes effect the next time the helper starts.
+        /// </summary>
+        public static string Wanted { get; set; } = "";
+
         public static string HelperPath => Path.Combine(Application.streamingAssetsPath, "RopeBridge", "RopeBridge.exe");
         public static bool Available => File.Exists(HelperPath);
 
@@ -50,6 +56,7 @@ namespace SpaceJump.Input
         static void Init()
         {
             Stop();
+            Wanted = "";
             Application.quitting -= Stop;
             Application.quitting += Stop;
         }
@@ -133,8 +140,17 @@ namespace SpaceJump.Input
                 case "lost": State = RopeState.Scanning; DeviceName = ""; break;
                 case "nobluetooth": State = RopeState.NoBluetooth; DeviceName = ""; break;
                 case "connecting": State = RopeState.Connecting; DeviceName = name; break;
-                case "ready": State = RopeState.Ready; DeviceName = name; break;
+                case "ready": State = RopeState.Ready; DeviceName = name; Wanted = name; break;
             }
+        }
+
+        // A rope's name is "ROPE_" and a few letters and digits; anything else is not passed on.
+        static bool IsRopeName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 24 || !name.StartsWith("ROPE_", StringComparison.Ordinal)) return false;
+            foreach (char c in name)
+                if (!(c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) return false;
+            return true;
         }
 
         static void Launch()
@@ -154,6 +170,7 @@ namespace SpaceJump.Input
                     RedirectStandardOutput = true,
                     StandardOutputEncoding = Encoding.UTF8,
                 };
+                if (IsRopeName(Wanted)) info.Arguments = Wanted;
                 Process p = Process.Start(info);
                 _process = p;
                 State = RopeState.Scanning;

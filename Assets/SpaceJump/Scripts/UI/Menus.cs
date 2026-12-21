@@ -29,6 +29,7 @@ namespace SpaceJump.UI
         // Parts that change with the save.
         RectTransform _costumeRoot, _collectionRoot, _planetRoot;
         TextMeshProUGUI _volumeText, _inputText, _ropeText, _clearText;
+        GameObject _otherRopeButton;
         bool _clearArmed;
 
         public static Menus Create(Transform canvas, GameFlow flow, GameBootstrap boot)
@@ -442,6 +443,11 @@ namespace SpaceJump.UI
             _ropeText = UiKit.Label("Rope", panel, "", 34f, Palette.Pencil, TextAlignmentOptions.Left);
             Centered(_ropeText.rectTransform, new Vector2(170f, RowY(2)), new Vector2(510f, 60f));
             _ropeText.overflowMode = TextOverflowModes.Ellipsis;
+            // This PC keeps to the first rope it connected to; this lets it take another.
+            Button other = UiKit.TextButton("OtherRope", panel, "換一條", () => { _boot.ForgetRope(); Tick(); }, false);
+            Centered((RectTransform)other.transform, new Vector2(530f, RowY(2)), new Vector2(160f, 80f));
+            other.GetComponentInChildren<TextMeshProUGUI>().fontSize = 34f;
+            _otherRopeButton = other.gameObject;
 
             Row(panel, 3, "存檔");
             Button clear = UiKit.TextButton("Clear", panel, "", ClearSave, false);
@@ -495,7 +501,13 @@ namespace SpaceJump.UI
             _volumeText.text = new string('■', steps) + new string('□', 5 - steps);
             _inputText.text = _boot.UsingRope ? "用跳繩" : _boot.RopeAvailable ? "用鍵盤" : "用鍵盤（沒有跳繩程式）";
             var rope = _flow.Source as IInputStatus;
-            _ropeText.text = rope == null ? "沒有在使用" : rope.Problem ?? "已連線　" + rope.DeviceLabel;
+            string kept = _boot.RopeName.Length > 5 ? _boot.RopeName.Substring(5) : "";   // "ROPE_1A2B": the part that tells ropes apart
+            if (rope == null) _ropeText.text = kept.Length > 0 ? "沒有在使用（記住 " + kept + "）" : "沒有在使用";
+            else if (rope.Problem == null) _ropeText.text = "已連線　" + rope.DeviceLabel;
+            else if (SpaceJump.Input.RopeLink.State == SpaceJump.Input.RopeState.Scanning)
+                _ropeText.text = kept.Length > 0 ? "正在找 " + kept + "…" : "正在找最近的跳繩…";
+            else _ropeText.text = rope.Problem;
+            _otherRopeButton.SetActive(_boot.RopeName.Length > 0);
             _clearText.text = _clearArmed ? "再按一次就清除，不能復原" : "清除存檔";
         }
 
