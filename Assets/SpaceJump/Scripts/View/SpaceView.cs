@@ -74,15 +74,39 @@ namespace SpaceJump.View
         Color _dust;            // what the landing kicks up
         Transform _backdrop;    // a planet that stays in the sky over the landing (Saturn); usually none
         BlackHole _hole;        // on the last trip: the way home is through it
-        bool _through;
+        bool _through, _out;
+        Transform _ink;         // the wash under the ship: it goes into the hole with it
+        Vector3 _inkSize;
+
+        /// <summary>How far the ship is into the black hole: 0 not at all, 1 gone.</summary>
+        public static float Swallowed { get; private set; }
+        static Vector3 _swallowPoint;   // where it goes in, or comes out
+        static float _swallowTurn;      // degrees it has been turned round that point
+
+        /// <summary>
+        /// For the ship and whatever flies with it, once each has been put in its place for the
+        /// frame, size included: draws it round and down into the hole, or back out of it.
+        /// </summary>
+        public static void Warp(Transform t)
+        {
+            if (Swallowed <= 0f) return;
+            Quaternion turn = Quaternion.AngleAxis(_swallowTurn, TowardCamera);
+            float left = Mathf.Max(0.0001f, 1f - Swallowed);
+            t.position = _swallowPoint + turn * (t.position - _swallowPoint) * left;
+            t.rotation = turn * t.rotation;
+            t.localScale *= left;
+        }
 
         public static SpaceView Create(Transform stage, GameFlow flow, MechaView mecha, AstronautView astronaut)
         {
+            Swallowed = 0f;
             var go = new GameObject("Space");
             go.transform.SetParent(stage, false);
             var view = go.AddComponent<SpaceView>();
             view._flow = flow;
             view._mecha = mecha;
+            view._ink = stage.Find("InkShadow");
+            if (view._ink != null) view._inkSize = view._ink.localScale;
             view._astronaut = astronaut;
             view._block = new MaterialPropertyBlock();
             view._paper = stage.Find("Paper");
@@ -394,12 +418,19 @@ namespace SpaceJump.View
             _moon.localScale = Vector3.one * WorldRadius * Mathf.Lerp(scale, 1f, descent);
         }
 
-        const float HoleSwallows = 1.8f;    // seconds into the landing when the mecha goes in
-        const float HoleBehind = 2.9f;      // and when it is out of the far side, the hole gone
+        // Seconds into the landing:
+        const float HoleArrives = 1.3f;     // the hole is right ahead
+        const float HolePulls = 0.8f;       // the ship begins to go
+        const float HoleSwallows = 2.4f;    // and is gone into it
+        const float HoleShut = 3f;          // the hole has closed on itself
+        const float ShipOut = 3.2f;         // the ship comes out of the far side, over the Earth
+        const float ShipBack = 4.1f;        // and is itself again
 
         // The last trip. The black hole is ahead all the way, on the left (the monsters of this
-        // place come on the right), and grows as it nears. In the landing it comes up behind the
-        // mecha, which goes in; out of the far side the hole falls behind and the Earth comes up.
+        // place come on the right), and grows as it nears. In the landing it comes round in front
+        // and pulls the ship in: the mecha and its escort are drawn round and down into the black,
+        // smaller and smaller, and are gone. The hole shuts. Then the ship comes out, in a burst of
+        // light, over the Earth, which comes up to meet it.
         void UpdateHole(bool away, bool landing, bool arrived, float t, float total, float film)
         {
             float approach = Smooth((t - 6f) / (total - 16f));
@@ -409,23 +440,52 @@ namespace SpaceJump.View
             float size = Mathf.Lerp(0.2f, 0.88f, approach);   // its disc is four of its radii to either side
             bool visible = away && !arrived && t > 6f;
             _hole.Spin = 1f;
+            Swallowed = 0f;
             if (landing)
             {
-                float pull = Smooth(film / HoleSwallows);
-                float leave = Smooth((film - HoleSwallows) / (HoleBehind - HoleSwallows));
-                pos = Vector3.Lerp(pos, OnScreen(0f, 0.2f, depth), pull) - ScreenUp * 9f * leave;
-                size = Mathf.Lerp(size, 2.2f, pull) * (1f - leave);
-                visible = film < HoleBehind;
-                _hole.Spin = Mathf.Lerp(1f, 6f, pull);
+                // Ahead of the ship, a little above it, and big enough to take it.
+                pos = Vector3.Lerp(pos, OnScreen(0f, 2.1f, depth), Smooth(film / HoleArrives));
+                // It swells as the ship goes down it, then shuts.
+                float gulp = Mathf.Sin(Mathf.Clamp01((film - HoleSwallows) / 0.35f) * Mathf.PI) * 0.22f;
+                float shut = Smooth((film - HoleSwallows - 0.15f) / (HoleShut - HoleSwallows - 0.15f));
+                size = Mathf.Lerp(size, 1.6f, Smooth(film / HoleArrives)) * (1f + gulp) * (1f - shut);
+                visible = film < HoleShut;
+                _hole.Spin = Mathf.Lerp(1f, 7f, Smooth(film / HoleSwallows));
+
+                if (film < ShipOut)
+                {
+                    // In: slowly at first, then all at once, turning faster the nearer it is.
+                    float into = Mathf.Clamp01((film - HolePulls) / (HoleSwallows - HolePulls));
+                    Swallowed = into * into * (3f - 2f * into);
+                    _swallowPoint = pos - Away * depth;   // the same place on the screen, where the ship is
+                    _swallowTurn = -540f * into * into;
+                }
+                else
+                {
+                    // Out: where it was, unwinding.
+                    float back = 1f - Mathf.Clamp01((film - ShipOut) / (ShipBack - ShipOut));
+                    Swallowed = back * back * (3f - 2f * back);
+                    _swallowPoint = Beside(0f, 1.6f);
+                    _swallowTurn = 360f * back * back;
+                }
+
                 if (!_through && film >= HoleSwallows)
                 {
                     _through = true;
-                    Vector3 middle = Beside(0f, 1.2f);
-                    Build.Burst(middle, Palette.EmberHot, 70, 9f, 0.26f);
-                    Build.Burst(middle, Palette.Ember, 50, 7f, 0.22f);
-                    Build.Burst(middle, Palette.EmberDeep, 50, 6f, 0.22f);
+                    Build.Burst(_swallowPoint, Palette.EmberHot, 70, 9f, 0.26f);
+                    Build.Burst(_swallowPoint, Palette.Ember, 50, 7f, 0.22f);
+                    Build.Burst(_swallowPoint, Palette.EmberDeep, 50, 6f, 0.22f);
                     if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.45f);
                     _flow.Audio.Play(SpaceJump.Audio.Sfx.Whoosh);
+                }
+                if (!_out && film >= ShipOut)
+                {
+                    _out = true;
+                    Vector3 here = Beside(0f, 1.6f);
+                    Build.Burst(here, Palette.Glow, 80, 9f, 0.28f);
+                    Build.Burst(here, Palette.EmberHot, 50, 7f, 0.22f);
+                    if (_shake != null) _shake.GenerateImpulse(Vector3.down * 0.3f);
+                    _flow.Audio.Play(SpaceJump.Audio.Sfx.Star);
                 }
             }
             _hole.gameObject.SetActive(visible);
@@ -435,9 +495,11 @@ namespace SpaceJump.View
                 _hole.transform.localScale = Vector3.one * Mathf.Max(0.001f, size);
             }
 
-            // Home: the ground it left from comes up from below once the hole is behind.
-            float descent = arrived ? 1f : landing ? Smooth((film - HoleSwallows - 0.3f) / (GameFlow.LandingTouchdown - HoleSwallows - 0.3f)) : 0f;
-            _moon.gameObject.SetActive(arrived || (landing && film > HoleSwallows));
+            if (_ink != null) _ink.localScale = _inkSize * Mathf.Max(0.0001f, 1f - Swallowed);
+
+            // Home: the ground it left from comes up from below once the ship is out.
+            float descent = arrived ? 1f : landing ? Smooth((film - ShipOut) / (GameFlow.LandingTouchdown - ShipOut)) : 0f;
+            _moon.gameObject.SetActive(arrived || (landing && film > HoleShut));
             _moon.localPosition = Vector3.Lerp(_parked - ScreenUp * 26f, _parked, descent);
             _moon.localScale = Vector3.one * WorldRadius;
         }

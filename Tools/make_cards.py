@@ -19,7 +19,7 @@ SIZE, SS = 512, 4
 # ── The black hole ────────────────────────────────────────────────────
 # The same shape and proportions as Scripts/View/BlackHole.cs; lengths are in radii of the black ball.
 VOID = (18, 19, 23)
-HOT, EMBER, DEEP, DARK = (255, 194, 71), (255, 122, 31), (224, 66, 27), (154, 42, 20)
+HOT, EMBER, DEEP, DARK = (250, 224, 150), (240, 170, 98), (214, 128, 72), (160, 92, 50)   # Palette.Ember*
 TILT = 85.0          # the disc, degrees from face on
 FLARE = 9.5          # degrees over which the arch comes down into the disc: the outermost stroke
 FLARE_IN = 2.5       # and the innermost

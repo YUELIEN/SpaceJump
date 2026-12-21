@@ -63,6 +63,8 @@ namespace SpaceJump.View
 
         /// <summary>Where the feet are now, in the world.</summary>
         public Vector3 Feet => transform.position + Vector3.up * FeetY;
+        /// <summary>Where it stands or flies, whatever a black hole is doing to the look of it.</summary>
+        public Vector3 Place { get; private set; }
 
         public static MechaView Create(Transform parent, MotionDetector detector)
         {
@@ -332,6 +334,9 @@ namespace SpaceJump.View
             // The whole machine goes with the punch: a step toward it and a lean into it.
             transform.localPosition = new Vector3(0f, _lift + drift, 0f) + SpaceView.Across * (punchLean * 0.4f);
             transform.localEulerAngles = new Vector3(0f, 225f, lean + punchLean * 9f + (_flying ? Mathf.Sin(time * 0.9f) * 1.5f : 0f));
+            transform.localScale = Vector3.one;
+            Place = transform.position;
+            SpaceView.Warp(transform);
             _body.localPosition = new Vector3(0f, -_crouch, 0f);
 
             // Legs: folding for a squat (the body comes down by as much, so the feet stay where

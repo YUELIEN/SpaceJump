@@ -798,7 +798,7 @@ namespace SpaceJump.View
             if (!Success || _fleet == null) return;
             // It enters the ring at the point nearest to where it is, then drifts round to its place.
             _joinFrom = transform.position;
-            _centre = _mecha.transform.position;
+            _centre = _mecha.Place;
             Vector3 from = _joinFrom - _centre;
             _offset = Mathf.Atan2(from.z, from.x) * Mathf.Rad2Deg - _fleet.Angle;
 
@@ -824,7 +824,7 @@ namespace SpaceJump.View
             {
                 // In the ring, which follows the mecha a moment behind wherever it jumps to.
                 float dt = Time.deltaTime;
-                _centre = Vector3.Lerp(_centre, _mecha.transform.position, 1f - Mathf.Exp(-6f * dt));
+                _centre = Vector3.Lerp(_centre, _mecha.Place, 1f - Mathf.Exp(-6f * dt));
                 _offset = Mathf.MoveTowardsAngle(_offset, 360f * _slot / _fleet.Count, 50f * dt);
                 float a = (_fleet.Angle + _offset) * Mathf.Deg2Rad;
                 Vector3 place = _centre + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * OrbitRadius
@@ -844,6 +844,7 @@ namespace SpaceJump.View
                 transform.localScale = Vector3.one * Mathf.Lerp(Outside, InRing, join);
                 // Banking into the turn.
                 transform.localEulerAngles = new Vector3(Mathf.Sin(Time.time * 3f + _slot) * 4f, 225f, bank);
+                SpaceView.Warp(transform);   // into the black hole with the ship, and out with it
                 return;
             }
 
