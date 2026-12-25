@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "com.github.homuler.mediapipe": "file:../../third_party/mediapipe/com.github.homuler.mediapipe-0.16.3.tgz",
     "com.unity.ai.navigation": "2.0.14",
     "com.unity.cinemachine": "3.1.8",
     "com.unity.collab-proxy": "2.13.6",
