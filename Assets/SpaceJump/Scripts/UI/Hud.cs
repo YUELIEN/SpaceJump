@@ -70,7 +70,7 @@ namespace SpaceJump.UI
         TextMeshProUGUI _pauseTitle, _volumeText;
 
         // Result
-        TextMeshProUGUI _resultTitle, _resultStats, _resultBadge;
+        TextMeshProUGUI _resultTitle, _resultStats, _resultBadge, _resultPraise, _resultNext;
         readonly Image[] _resultStars = new Image[3];
         TextMeshProUGUI _resultWaves;   // the endless trip: how far it got, where the stars would be
         float _resultTimer;
@@ -174,13 +174,13 @@ namespace SpaceJump.UI
             TextMeshProUGUI sub = UiKit.Label("Subtitle", _home.transform, "跳一跳，開火箭機甲去太空", 36f, Palette.StoneDark);
             UiKit.Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -180f), new Vector2(960f, 50f));
 
-            string[] labels = { "換裝", "圖鑑", "設定" };
-            Menus.Screen[] screens = { Menus.Screen.Costume, Menus.Screen.Collection, Menus.Screen.Settings };
+            string[] labels = { "換裝", "圖鑑", "紀錄", "設定" };
+            Menus.Screen[] screens = { Menus.Screen.Costume, Menus.Screen.Collection, Menus.Screen.Report, Menus.Screen.Settings };
             for (int i = 0; i < labels.Length; i++)
             {
                 Menus.Screen screen = screens[i];
                 Button b = UiKit.TextButton(labels[i], _home.transform, labels[i], () => _menus.Show(screen), false);
-                UiKit.Place((RectTransform)b.transform, new Vector2(0f, 0.5f), new Vector2(50f, 110f - i * 110f), new Vector2(230f, 90f));
+                UiKit.Place((RectTransform)b.transform, new Vector2(0f, 0.5f), new Vector2(50f, 165f - i * 110f), new Vector2(230f, 90f));
             }
 
             Button start = UiKit.TextButton("Start", _home.transform, "開始", () => _menus.Show(Menus.Screen.Planets), true);
@@ -405,7 +405,7 @@ namespace SpaceJump.UI
             UiKit.Stretch(scrim.rectTransform);
             scrim.raycastTarget = true;
             Image card = UiKit.Box("Card", _result.transform, Palette.Paper);
-            UiKit.Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 940f));
+            UiKit.Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 1040f));
             card.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
             _resultTitle = UiKit.Label("Title", card.transform, "任務完成！", 96f, Palette.Copper);
@@ -435,6 +435,12 @@ namespace SpaceJump.UI
 
             _resultAlien = UiKit.Rect("Alien", card.transform);
             UiKit.Place(_resultAlien, new Vector2(0.5f, 1f), new Vector2(0f, -640f), new Vector2(940f, 130f));
+
+            // What the coach saw in the run: one thing that went well, one thing to try next time.
+            _resultPraise = UiKit.Label("Praise", card.transform, "", 42f, Palette.Copper);
+            UiKit.Place(_resultPraise.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -780f), new Vector2(940f, 56f));
+            _resultNext = UiKit.Label("Next", card.transform, "", 36f, Palette.StoneDark);
+            UiKit.Place(_resultNext.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -838f), new Vector2(940f, 50f));
 
             Button again = UiKit.TextButton("Again", card.transform, "再玩一次", () => _flow.Restart(), true);
             UiKit.Place((RectTransform)again.transform, new Vector2(0.5f, 0f), new Vector2(-210f, 44f), new Vector2(380f, 100f));
@@ -624,6 +630,8 @@ namespace SpaceJump.UI
                 _resultBadge.text = _flow.LastRunRecord && _flow.LastWaves > 0 ? "新紀錄！" : best > 0 ? "最遠紀錄 " + best + " 波" : "下次飛更遠！";
                 _resultWaves.text = "飛過 " + _flow.LastWaves + " 波";
             }
+            _resultPraise.text = _flow.LastPraise ?? "";
+            _resultNext.text = _flow.LastNext ?? "";
             _resultWaves.gameObject.SetActive(endless);
             // The endless trip gives no stars: how far it got stands in their place.
             foreach (Image star in _resultStars) star.gameObject.SetActive(!endless);

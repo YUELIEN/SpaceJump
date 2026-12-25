@@ -21,6 +21,8 @@ namespace SpaceJump.Data
         public bool use_keyboard;
         /// <summary>The rope this PC plays with ("ROPE_1A2B"): the first one it connected to. Empty: take the nearest.</summary>
         public string rope_name = "";
+        /// <summary>The coach sets each event as easy or as hard as suits the child. Off: everything as the rules say.</summary>
+        public bool adapt = true;
     }
 
     [Serializable]
@@ -52,6 +54,11 @@ namespace SpaceJump.Data
         public SettingsData settings = new SettingsData();
         public List<LevelProgress> level_progress = new List<LevelProgress>();
         public CollectionData collection = new CollectionData();
+        /// <summary>What the coach has learnt about the child who plays here.</summary>
+        public SpaceJump.Game.CoachModel coach = new SpaceJump.Game.CoachModel();
+        /// <summary>Every run played to its end, in numbers, oldest first. The last MaxSessions are kept.</summary>
+        public List<SpaceJump.Game.SessionStats> sessions = new List<SpaceJump.Game.SessionStats>();
+        public const int MaxSessions = 200;
 
         /// <summary>True when the level has been finished. Unlike Level, it adds nothing to the save.</summary>
         public bool IsCompleted(string id)

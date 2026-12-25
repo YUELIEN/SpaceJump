@@ -38,6 +38,12 @@ namespace SpaceJump.Game
         public int Target;
         /// <summary>The level time of the latest jump counted for this event.</summary>
         public double LastJump = double.NegativeInfinity;
+        /// <summary>The satellite: a jump this soon after it arrives is forgiven.</summary>
+        public double Grace;
+        /// <summary>The beat group: the part of them to hit for the group to count.</summary>
+        public double Pass;
+        /// <summary>What the coach knew and expected as it came.</summary>
+        public EventRecord Record;
 
         // Dust storm: how long it has been stood still for, and how long it takes.
         public double Held;
@@ -116,8 +122,30 @@ namespace SpaceJump.Game
         readonly List<double> _gaps = new List<double>();
         double _usualGap;
 
-        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, int seed = 0)
+        // For looking at the run afterwards: every take-off, and every event with what was expected of it.
+        readonly Coach _coach;
+        readonly List<double> _allTakeOffs = new List<double>();
+        readonly List<EventRecord> _records = new List<EventRecord>();
+        readonly List<double[]> _quiet = new List<double[]>();
+        readonly List<double[]> _push = new List<double[]>();
+        public IReadOnlyList<EventRecord> Records => _records;
+
+        /// <summary>The run in numbers, so far.</summary>
+        public SessionStats Measure()
         {
+            var quiet = new List<double[]>(_quiet);
+            foreach (float rest in _level.rests) quiet.Add(new double[] { rest, rest + _level.restSeconds });
+            SessionStats stats = Analysis.Measure(_allTakeOffs, quiet, _push, _records, _rules.runGap);
+            stats.level = _level.levelId;
+            stats.jumps = _score.JumpCount;
+            stats.score = _score.Score;
+            return stats;
+        }
+
+        /// <summary>coach: sets each event as easy or as hard as suits the child, and learns from how it went. Without one, everything is as the rules say.</summary>
+        public LevelRunner(LevelDefinition level, GameRules rules, ScoreKeeper score, int seed = 0, Coach coach = null)
+        {
+            _coach = coach;
             _level = level ?? throw new ArgumentNullException(nameof(level));
             _rules = rules ?? throw new ArgumentNullException(nameof(rules));
             _score = score ?? throw new ArgumentNullException(nameof(score));
@@ -211,7 +239,7 @@ namespace SpaceJump.Game
                     case LevelEventType.BeatGroup:
                         if (levelTime > e.WindowEnd)
                         {
-                            int need = (int)Math.Ceiling(e.Beats * _rules.beatGroupPass - 1e-6);
+                            int need = (int)Math.Ceiling(e.Beats * e.Pass - 1e-6);
                             Resolve(e, e.BeatsHit >= need);
                             continue;
                         }
@@ -241,6 +269,7 @@ namespace SpaceJump.Game
                 case MotionType.JumpStart:
                     NoteUsualSpeed(levelTime);
                     _takeOffs.Add(levelTime);
+                    _allTakeOffs.Add(levelTime);
                     if (_takeOffs.Count > 8) _takeOffs.RemoveAt(0);
                     for (int i = _active.Count - 1; i >= 0; i--)
                     {
@@ -249,7 +278,7 @@ namespace SpaceJump.Game
                         else if (e.Type == LevelEventType.Sandstorm) BreakStill(e, levelTime);
                         // A jump under the satellite: it hits.
                         else if (e.Type == LevelEventType.Satellite && !e.Resolved
-                            && levelTime >= e.WindowStart + _rules.stopGrace && levelTime <= e.WindowEnd) Resolve(e, false);
+                            && levelTime >= e.WindowStart + e.Grace && levelTime <= e.WindowEnd) Resolve(e, false);
                     }
                     foreach (ActiveEvent e in _active)
                     {
@@ -302,18 +331,32 @@ namespace SpaceJump.Game
             _seen[def.type] = before + 1;
             // On the endless trip a place's monsters come in turn each time its wave comes round.
             if (Endless && def.type == LevelEventType.BlackHoleMonster) e.Ordinal = Math.Max(0, _wavesBegun - 1) / EndlessWaves.Themes.Length;
+
+            // What is known as it comes, what the coach expects, and how easy it sets it:
+            // ease runs from -1 (harder) through 0 (as the rules say) to 1 (easier).
+            Skill skill = Coach.SkillOf(def.type);
+            float[] inputs = Coach.Inputs((float)(def.time / Math.Max(1.0, Endless ? 150.0 : _level.duration)), Unevenness(), Tempo(_time).HasValue);
+            double ease = _coach != null ? _coach.Choose(skill, inputs) : 0.0;
+            e.Record = new EventRecord
+            {
+                Type = def.type, Skill = skill, Time = def.time, Inputs = inputs, Ease = (float)ease,
+                Expected = _coach != null ? _coach.Predict(skill, inputs) : 0f,
+            };
+            _records.Add(e.Record);
+
             switch (def.type)
             {
                 case LevelEventType.Sandstorm:
                     e.WindowStart = def.time + _rules.stillLead;
                     e.WindowEnd = e.WindowStart + _rules.stillWindow;
-                    e.HoldNeeded = _rules.stillSeconds;
+                    e.HoldNeeded = _rules.stillSeconds - ease;
                     e.StillSince = e.WindowStart;
+                    _quiet.Add(new[] { e.StartTime, e.WindowEnd });
                     break;
                 case LevelEventType.RingDive:
                     e.WindowStart = def.time + _rules.ringLead;
                     e.WindowEnd = e.WindowStart + _rules.ringWindow;
-                    e.Target = Math.Max(1, _rules.ringJumps);
+                    e.Target = Math.Max(1, _rules.ringJumps - (int)Math.Round(3 * ease));
                     break;
                 case LevelEventType.Sprint:
                     e.WindowStart = def.time + _rules.sprintLead;
@@ -321,20 +364,24 @@ namespace SpaceJump.Game
                     // About what the usual speed gives in the time: a little faster than usual does it.
                     double usual = _usualGap > 0 ? _usualGap : _rules.usualGap;
                     e.Target = Math.Max(_rules.sprintJumpsMin, Math.Min(_rules.sprintJumpsMax,
-                        (int)Math.Round(_rules.sprintSeconds / usual * _rules.sprintPush)));
+                        (int)Math.Round(_rules.sprintSeconds / usual * (_rules.sprintPush - 0.15 * ease))));
+                    _push.Add(new[] { e.StartTime, e.WindowEnd });
                     break;
                 case LevelEventType.Meteor:
                     e.WindowStart = def.time + _rules.meteorWindowStart;
                     e.WindowEnd = def.time + _rules.meteorWindowEnd;
                     break;
                 case LevelEventType.Satellite:
-                    e.WindowStart = def.time + _rules.satelliteLead;
+                    // Easier: more warning, and more of the swing already begun is forgiven.
+                    e.WindowStart = def.time + _rules.satelliteLead + 0.5 * ease;
                     e.WindowEnd = e.WindowStart + _rules.satelliteWindow;
+                    e.Grace = Math.Max(0.15, _rules.stopGrace + 0.25 * ease);
+                    _quiet.Add(new[] { e.StartTime, e.WindowEnd });
                     break;
                 case LevelEventType.Alien:
                     e.WindowStart = def.time;
                     e.WindowEnd = def.time + _rules.alienWindow;
-                    e.Target = Math.Max(1, _rules.alienJumps);
+                    e.Target = Math.Max(1, _rules.alienJumps - (int)Math.Round(2 * ease));
                     break;
                 case LevelEventType.BeatGroup:
                 {
@@ -345,6 +392,7 @@ namespace SpaceJump.Game
                     double every = music * Math.Max(1, _rules.beatEvery);
                     e.StartTime = start;
                     e.BeatHit = new bool[Math.Max(1, _rules.beatGroupBeats)];
+                    e.Pass = _rules.beatGroupPass - 0.15 * ease;
                     e.BeatInterval = every;
                     e.FirstBeatTime = start + _rules.beatLeadIn * music;
                     e.BeatDeadline = e.FirstBeatTime + (e.BeatHit.Length - 1 + _rules.beatSlack) * every;
@@ -363,6 +411,13 @@ namespace SpaceJump.Game
                     e.WindowStart = def.time;
                     e.WindowEnd = def.time + _rules.monsterSeconds;
                     e.Target = def.amount > 0 ? def.amount : _rules.monsterTarget;
+                    if (ease != 0)
+                    {
+                        // Never more than the child's usual speed gives in the time, less a little.
+                        int most = (int)(_rules.monsterSeconds / (_usualGap > 0 ? _usualGap : _rules.usualGap) * 0.9);
+                        e.Target = Math.Max(10, Math.Min(Math.Max(e.Target, most), (int)Math.Round(e.Target * (1 - 0.2 * ease))));
+                    }
+                    _push.Add(new[] { e.StartTime, e.WindowEnd });
                     break;
             }
             _active.Add(e);
@@ -386,6 +441,26 @@ namespace SpaceJump.Game
             foreach (ActiveEvent e in _active)
                 if (e.Type == LevelEventType.Sprint || e.Type == LevelEventType.BlackHoleMonster) return;
             _usualGap = _usualGap > 0 ? _usualGap + (gap - _usualGap) * 0.1 : gap;
+        }
+
+        // How unevenly the last few jumps came, 0 (like a clock) to 1: the spread of the gaps
+        // between them against their mean. 0.5 when there are too few to say.
+        float Unevenness()
+        {
+            int n = 0;
+            double sum = 0, squares = 0;
+            for (int i = 1; i < _takeOffs.Count; i++)
+            {
+                double gap = _takeOffs[i] - _takeOffs[i - 1];
+                if (gap > _rules.runGap) continue;
+                n++;
+                sum += gap;
+                squares += gap * gap;
+            }
+            if (n < 3) return 0.5f;
+            double mean = sum / n;
+            double spread = Math.Sqrt(Math.Max(0.0, squares / n - mean * mean)) / mean;
+            return (float)Math.Min(1.0, spread / 0.3);
         }
 
         // The speed being skipped at: the middle one of the last few gaps between take-offs, if
@@ -486,6 +561,8 @@ namespace SpaceJump.Game
             if (e.Resolved) return;
             e.Resolved = true;
             e.Success = success;
+            e.Record.Success = success;
+            _coach?.Learn(e.Record.Skill, e.Record.Inputs, success);
             if (success) e.PointsGained = _score.OnEventSuccess(BaseScore(e.Type));
             else _score.OnEventFail();
             _active.Remove(e);

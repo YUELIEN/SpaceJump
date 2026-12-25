@@ -16,7 +16,7 @@ namespace SpaceJump.UI
     /// </summary>
     public sealed class Menus : MonoBehaviour
     {
-        public enum Screen { None, Planets, Placement, Costume, Collection, Settings }
+        public enum Screen { None, Planets, Placement, Costume, Collection, Settings, Report }
 
         public Screen Current { get; private set; }
         /// <summary>Raised when a screen opens or closes.</summary>
@@ -27,7 +27,7 @@ namespace SpaceJump.UI
         readonly Dictionary<Screen, GameObject> _panels = new Dictionary<Screen, GameObject>();
 
         // Parts that change with the save.
-        RectTransform _costumeRoot, _collectionRoot, _planetRoot;
+        RectTransform _costumeRoot, _collectionRoot, _planetRoot, _reportRoot;
         TextMeshProUGUI _volumeText, _inputText, _ropeText, _clearText;
         GameObject _otherRopeButton;
         bool _clearArmed;
@@ -44,6 +44,7 @@ namespace SpaceJump.UI
             menus.BuildCostume();
             menus.BuildCollection();
             menus.BuildSettings();
+            menus.BuildReport();
             menus.Show(Screen.None);
             return menus;
         }
@@ -60,6 +61,7 @@ namespace SpaceJump.UI
                 case Screen.Costume: FillCostume(); break;
                 case Screen.Collection: FillCollection(); break;
                 case Screen.Settings: RefreshSettings(); break;
+                case Screen.Report: FillReport(); break;
             }
             Changed?.Invoke();
         }
@@ -417,6 +419,144 @@ namespace SpaceJump.UI
             }
             TextMeshProUGUI hint = UiKit.Label("Hint", _collectionRoot, "連跳救到外星朋友、把怪跳成星星，圖鑑就會多一格", 34f, Palette.StoneDark);
             UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1300f, 50f));
+        }
+
+        // ── Report ───────────────────────────────────────────────────────
+
+        // For the grown-up: the last run in numbers, what the coach makes of each of the five
+        // skills and how it has set them, and the runs so far side by side.
+        void BuildReport()
+        {
+            Transform panel = Panel(Screen.Report, "練習紀錄");
+            _reportRoot = UiKit.Rect("Body", panel);
+            UiKit.Stretch(_reportRoot);
+        }
+
+        TextMeshProUGUI Text(Transform parent, string text, float size, Color color, Vector2 position, Vector2 box, TextAlignmentOptions align = TextAlignmentOptions.Left)
+        {
+            TextMeshProUGUI label = UiKit.Label("Text", parent, text, size, color, align);
+            Centered(label.rectTransform, position, box);
+            return label;
+        }
+
+        void FillReport()
+        {
+            Clear(_reportRoot);
+            SaveData save = _flow.Save;
+            List<SessionStats> runs = save.sessions;
+            Coach coach = _flow.Coach;
+
+            Button adapt = UiKit.TextButton("Adapt", _reportRoot, save.settings.adapt ? "AI 調難度：開" : "AI 調難度：關", () =>
+            {
+                save.settings.adapt = !save.settings.adapt;
+                coach.Sets = save.settings.adapt;
+                SaveService.Save(save);
+                _flow.Audio.Play(Sfx.Tick);
+                FillReport();
+            }, save.settings.adapt);
+            UiKit.Place((RectTransform)adapt.transform, new Vector2(1f, 0f), new Vector2(-50f, 50f), new Vector2(380f, 80f));
+            adapt.GetComponentInChildren<TextMeshProUGUI>().fontSize = 36f;
+
+            if (runs.Count == 0)
+            {
+                Text(_reportRoot, "還沒有紀錄。玩完一關，這裡就會出現。", 48f, Palette.StoneDark, Vector2.zero, new Vector2(1400f, 80f), TextAlignmentOptions.Center);
+                return;
+            }
+
+            // The last run.
+            SessionStats last = runs[runs.Count - 1];
+            RectTransform a = Card("Last", _reportRoot, new Vector2(-620f, 0f), new Vector2(560f, 620f));
+            Text(a, "最近一次", 44f, Palette.Copper, new Vector2(0f, 265f), new Vector2(500f, 60f));
+            Text(a, last.date + "　" + LevelDefinition.InfoOf(last.level).Title, 30f, Palette.StoneDark, new Vector2(0f, 215f), new Vector2(500f, 44f));
+            string[] names = { "跳了", "速度", "穩定度", "最長連跳", "中斷", "後段速度" };
+            string[] values =
+            {
+                last.jumps + " 下",
+                last.pace > 0 ? "每分鐘 " + Mathf.RoundToInt(last.pace) + " 下" : "—",
+                last.steady >= 0 ? Mathf.RoundToInt(last.steady) + " / 100" : "—",
+                last.longest + " 下",
+                last.breaks + " 次",
+                !last.fadeKnown ? "—" : last.fade <= -3 ? "慢了 " + Mathf.RoundToInt(-last.fade) + "%" : last.fade >= 3 ? "快了 " + Mathf.RoundToInt(last.fade) + "%" : "差不多",
+            };
+            for (int i = 0; i < names.Length; i++)
+            {
+                Text(a, names[i], 36f, Palette.StoneDark, new Vector2(-150f, 140f - i * 70f), new Vector2(200f, 50f));
+                Text(a, values[i], 38f, Palette.Pencil, new Vector2(110f, 140f - i * 70f), new Vector2(300f, 50f));
+            }
+
+            // The five skills: the coach's estimate, and how it has set each.
+            RectTransform b = Card("Skills", _reportRoot, new Vector2(0f, 0f), new Vector2(620f, 620f));
+            Text(b, "五種動作", 44f, Palette.Copper, new Vector2(0f, 265f), new Vector2(560f, 60f));
+            Text(b, "AI 估計在標準難度做得到的機率", 28f, Palette.StoneDark, new Vector2(0f, 215f), new Vector2(560f, 44f));
+            for (int s = 0; s < Coach.Skills; s++)
+            {
+                float y = 135f - s * 84f;
+                bool known = coach.Seen((Skill)s) >= Coach.Warmup;
+                float standing = coach.Standing((Skill)s);
+                Text(b, Analysis.SkillNames[s], 38f, Palette.Pencil, new Vector2(-215f, y), new Vector2(130f, 50f));
+                Image track = Shape(b, null, Palette.WithAlpha(Palette.StoneDark, 0.2f), new Vector2(-55f, y), new Vector2(190f, 26f));
+                if (known)
+                {
+                    Image bar = UiKit.Box("Bar", track.transform, Palette.Copper);
+                    bar.rectTransform.anchorMin = new Vector2(0f, 0f);
+                    bar.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(standing), 1f);
+                    bar.rectTransform.offsetMin = bar.rectTransform.offsetMax = Vector2.zero;
+                }
+                Text(b, known ? Mathf.RoundToInt(standing * 100f) + "%" : "學習中", known ? 36f : 28f, Palette.Pencil, new Vector2(120f, y), new Vector2(110f, 50f));
+                float ease = coach.EaseOf((Skill)s);
+                string set = !known ? "" : !Coach.CanBeSet((Skill)s) ? "固定" : !save.settings.adapt ? "標準" : ease > 0.15f ? "調簡單" : ease < -0.15f ? "調難" : "標準";
+                Text(b, set, 30f, ease > 0.15f || ease < -0.15f ? Palette.Copper : Palette.StoneDark, new Vector2(245f, y), new Vector2(110f, 50f));
+            }
+            int weak = Analysis.Weakest(coach);
+            Text(b, weak < 0 ? "玩幾局之後，AI 就會開始估計" : coach.Standing((Skill)weak) >= 0.7f ? "五種都做得不錯" : "最需要練：" + Analysis.SkillNames[weak], 32f, Palette.StoneDark, new Vector2(0f, -270f), new Vector2(560f, 50f));
+
+            // The runs so far, the newest on the right.
+            RectTransform c = Card("History", _reportRoot, new Vector2(630f, 0f), new Vector2(580f, 620f));
+            int shown = Mathf.Min(12, runs.Count);
+            Text(c, "最近 " + shown + " 次", 44f, Palette.Copper, new Vector2(0f, 265f), new Vector2(520f, 60f));
+            string[] charts = { "速度（每分鐘下數）", "穩定度", "最長連跳" };
+            for (int k = 0; k < 3; k++)
+            {
+                float top = 200f - k * 160f;
+                float max = 1f;
+                for (int i = runs.Count - shown; i < runs.Count; i++) max = Mathf.Max(max, Value(runs[i], k));
+                Text(c, charts[k], 28f, Palette.StoneDark, new Vector2(-60f, top), new Vector2(400f, 40f));
+                Text(c, Mathf.RoundToInt(Value(last, k)).ToString(), 34f, Palette.Pencil, new Vector2(200f, top), new Vector2(120f, 40f), TextAlignmentOptions.Right);
+                for (int i = 0; i < shown; i++)
+                {
+                    float v = Mathf.Max(0f, Value(runs[runs.Count - shown + i], k));
+                    float h = Mathf.Max(3f, 90f * v / max);
+                    Shape(c, null, i == shown - 1 ? Palette.Copper : Palette.WithAlpha(Palette.StoneDark, 0.55f),
+                        new Vector2(-242f + i * 44f, top - 118f + h * 0.5f), new Vector2(32f, h));
+                }
+            }
+
+            // The later runs against the earlier ones.
+            int half = Mathf.Min(5, runs.Count / 2);
+            string trend = "再玩幾次，就能看出有沒有進步";
+            if (half >= 2)
+            {
+                trend = "最近 " + half + " 次和之前 " + half + " 次比：";
+                string[] units = { "速度", "穩定度", "最長連跳" };
+                for (int k = 0; k < 3; k++)
+                {
+                    float now = 0f, before = 0f;
+                    for (int i = 0; i < half; i++)
+                    {
+                        now += Mathf.Max(0f, Value(runs[runs.Count - 1 - i], k)) / half;
+                        before += Mathf.Max(0f, Value(runs[runs.Count - 1 - half - i], k)) / half;
+                    }
+                    int change = Mathf.RoundToInt(now - before);
+                    trend += (k > 0 ? "、" : "") + units[k] + (change > 0 ? " +" + change : change < 0 ? " −" + -change : " 持平");
+                }
+            }
+            Text(_reportRoot, trend, 34f, Palette.Pencil, new Vector2(0f, -360f), new Vector2(1100f, 50f), TextAlignmentOptions.Center);
+            Text(_reportRoot, "數字都從每一下跳的時間算出來，只存在這台電腦", 26f, Palette.StoneDark, new Vector2(0f, -410f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
+        }
+
+        static float Value(SessionStats run, int which)
+        {
+            return which == 0 ? run.pace : which == 1 ? run.steady : run.longest;
         }
 
         // ── Settings ─────────────────────────────────────────────────────

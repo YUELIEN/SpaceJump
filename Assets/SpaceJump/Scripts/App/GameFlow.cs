@@ -97,6 +97,12 @@ namespace SpaceJump
         /// <summary>The endless trip: waves cleared in the run just ended, and whether that beat the best before.</summary>
         public int LastWaves { get; private set; }
         public bool LastRunRecord { get; private set; }
+        /// <summary>The coach: what it has learnt about the child, kept in the save.</summary>
+        public Coach Coach { get; private set; }
+        /// <summary>The run just ended in numbers, and two short lines about it for the child.</summary>
+        public SessionStats LastStats { get; private set; }
+        public string LastPraise { get; private set; }
+        public string LastNext { get; private set; }
 
         IPoseSource _source;
         public IPoseSource Source => _source;
@@ -117,6 +123,7 @@ namespace SpaceJump
             Rules = rules;
             Audio = audio;
             Save = SaveService.Load();
+            Coach = new Coach(Save.coach) { Sets = Save.settings.adapt };
             AudioGain.Music = 0.55f * Save.settings.master_volume;
             AudioGain.Sfx = 0.9f * Save.settings.master_volume;
             Detector = new MotionDetector(motionConfig);
@@ -169,7 +176,7 @@ namespace SpaceJump
         {
             if (State != FlowState.Home) return;
             Score = new ScoreKeeper(Rules);
-            Runner = new LevelRunner(Level, Rules, Score, Environment.TickCount);
+            Runner = new LevelRunner(Level, Rules, Score, Environment.TickCount, Coach);
             Runner.Finished += OnLevelFinished;
             Runner.EventResolved += OnEventResolved;
             _rescued.Clear();
@@ -517,6 +524,16 @@ namespace SpaceJump
             else if (_rescued.Count > 0) LastAlienDrop = _rescued[UnityEngine.Random.Range(0, _rescued.Count)];
             foreach (string id in _beaten)
                 if (!Save.collection.monsters.Contains(id)) Save.collection.monsters.Add(id);
+
+            // The run in numbers goes into the record, with a few words about it for the child.
+            LastStats = Runner.Measure();
+            LastStats.date = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+            LastStats.stars = LastStars;
+            Analysis.ChildWords(LastStats, Save.sessions, out string praise, out string toTry);
+            LastPraise = praise;
+            LastNext = toTry;
+            Save.sessions.Add(LastStats);
+            if (Save.sessions.Count > SaveData.MaxSessions) Save.sessions.RemoveRange(0, Save.sessions.Count - SaveData.MaxSessions);
             SaveService.Save(Save);
 
             Set(FlowState.Result);
