@@ -1,5 +1,5 @@
 // A thousand runs by a hundred made-up children, played through the game's own level logic.
-string dir = "C:/LEE/跳繩/資料分析/模擬資料_1000局/";
+string dir = "C:/LEE/跳繩/SpaceJump/資料分析/模擬資料_1000局/";
 var rnd = new System.Random(20261225);
 System.Func<double> gauss = () => System.Math.Sqrt(-2.0 * System.Math.Log(1.0 - rnd.NextDouble())) * System.Math.Cos(2.0 * System.Math.PI * rnd.NextDouble());
 System.Func<double, double, double, double> clamp = (v, a, b) => v < a ? a : v > b ? b : v;
