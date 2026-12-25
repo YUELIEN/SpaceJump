@@ -60,3 +60,6 @@ Thumbs.db
 !/Tools/RopeBridge/RopeBridge.csproj
 /Tools/RopeBridge/bin/
 /Tools/RopeBridge/obj/
+
+# Python
+__pycache__/
