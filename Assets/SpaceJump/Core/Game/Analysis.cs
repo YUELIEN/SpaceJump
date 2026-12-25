@@ -37,7 +37,7 @@ namespace SpaceJump.Game
         public int jumps;
         public int stars;
         public int score;
-        /// <summary>Jumps a minute while skipping (from the middle gap between jumps). 0: too few jumps to say.</summary>
+        /// <summary>Jumps a minute while skipping (from the mean gap between jumps of a run). 0: too few jumps to say.</summary>
         public float pace;
         /// <summary>How even the skipping was, 0 to 100. -1: too few jumps to say.</summary>
         public float steady = -1f;
@@ -116,7 +116,7 @@ namespace SpaceJump.Game
                 runStart = i;
             }
 
-            if (gaps.Count >= 5) stats.pace = (float)(60.0 / Median(gaps));
+            if (gaps.Count >= 5) stats.pace = (float)(60.0 / Mean(gaps));
             // Evenness from the time four jumps take: the rope reports about ten times a second,
             // which shakes a single gap far more than it shakes four.
             if (fours.Count >= 4)
@@ -141,7 +141,7 @@ namespace SpaceJump.Game
             if (early.Count >= 8 && late.Count >= 8)
             {
                 stats.fadeKnown = true;
-                stats.fade = (float)Math.Round(100.0 * (Median(early) / Median(late) - 1.0));
+                stats.fade = (float)Math.Round(100.0 * (Mean(early) / Mean(late) - 1.0));
             }
             return stats;
         }
@@ -152,12 +152,13 @@ namespace SpaceJump.Game
             return false;
         }
 
-        static double Median(List<double> values)
+        // The mean and not the middle one: the rope reports about ten times a second, so single
+        // gaps come in steps, and the middle one jumps from step to step.
+        static double Mean(List<double> values)
         {
-            var sorted = new List<double>(values);
-            sorted.Sort();
-            int mid = sorted.Count / 2;
-            return sorted.Count % 2 == 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+            double sum = 0;
+            foreach (double v in values) sum += v;
+            return sum / values.Count;
         }
 
         /// <summary>
