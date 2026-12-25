@@ -17,7 +17,6 @@ namespace SpaceJump.Data
     public sealed class SettingsData
     {
         public float master_volume = 0.8f;
-        public string camera_device = "";
         public bool use_keyboard;
         /// <summary>The rope this PC plays with ("ROPE_1A2B"): the first one it connected to. Empty: take the nearest.</summary>
         public string rope_name = "";
