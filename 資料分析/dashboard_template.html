@@ -93,10 +93,10 @@
     <div class="card s2"><h2>玩到幾顆星</h2><div id="c-stars"></div></div>
     <div class="card s2"><h2>一局裡的速度</h2><div id="c-fade"></div></div>
     <div class="card s4"><h2>哪裡最難</h2><div id="c-heat"></div></div>
-    <div class="card s2"><h2>孩子跳多快</h2><div id="c-pace"></div></div>
+    <div class="card s2"><h2>小朋友跳多快</h2><div id="c-pace"></div></div>
     <div class="card s6"><h2>越玩越好嗎</h2><div class="three" id="c-progress"></div></div>
-    <div class="card s6"><h2>每個孩子在哪裡</h2><div class="legend" id="c-types"></div><div id="c-kids"></div></div>
-    <div class="card s6"><h2>每個孩子</h2><div class="scroll" id="c-table"></div></div>
+    <div class="card s6"><h2>每個小朋友在哪裡</h2><div class="legend" id="c-types"></div><div id="c-kids"></div></div>
+    <div class="card s6"><h2>每個小朋友</h2><div class="scroll" id="c-table"></div></div>
   </div>
 </div></div>
 <div id="tip"></div>
@@ -164,7 +164,7 @@ function render() {
 
   el("sub").textContent = runs.length ? `資料分析　${runs[0].date.slice(0, 10)} 到 ${runs[runs.length - 1].date.slice(0, 10)}` : "資料分析　沒有資料";
   el("big").innerHTML = `<b>${fmt(mean(paces))}</b><span>下／分鐘　平均速度</span>`;
-  el("tiles").innerHTML = [[kids.length, "個孩子"], [runs.length.toLocaleString(), "局"], [runs.reduce((s, r) => s + r.jumps, 0).toLocaleString(), "下跳躍"],
+  el("tiles").innerHTML = [[kids.length, "個小朋友"], [runs.length.toLocaleString(), "局"], [runs.reduce((s, r) => s + r.jumps, 0).toLocaleString(), "下跳躍"],
     [runs.length ? pct(done.length / runs.length) : "—", "玩到結束"]].map(t => `<div class="tile"><b>${t[0]}</b><small>${t[1]}</small></div>`).join("");
 
   // Success by kind of event, and by skill.
@@ -309,26 +309,26 @@ function render() {
   (() => {
     if (placed.length < 4) { el("c-kids").innerHTML = none; el("c-types").innerHTML = ""; return; }
     const inside = placed.filter(p => p.pace >= 100 && p.pace <= 130).length;
-    el("c-types").innerHTML = `<span><b>${placed.length}</b> 個孩子裡，<b>${inside}</b> 個（${pct(inside / placed.length)}）的平均速度在文獻範圍 100–130 內</span>`;
+    el("c-types").innerHTML = `<span><b>${placed.length}</b> 個小朋友裡，<b>${inside}</b> 個（${pct(inside / placed.length)}）的平均速度在文獻範圍 100–130 內</span>`;
     const W = 1200, H = 400, L = 50, R = 20, T = 16, B = 50;
     const xs = placed.map(p => p.pace), ys = placed.map(p => p.steady), px = (Math.max(...xs) - Math.min(...xs) || 1) * 0.06, py = (Math.max(...ys) - Math.min(...ys) || 1) * 0.1;
     const x0 = Math.min(...xs) - px, x1 = Math.max(...xs) + px, y0 = Math.min(...ys) - py, y1 = Math.max(...ys) + py;
     const X = v => L + (W - L - R) * (v - x0) / (x1 - x0), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
-    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="孩子的速度和穩定度">`;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="小朋友的速度和穩定度">`;
     const b0 = Math.max(x0, 100), b1 = Math.min(x1, 130);
     if (b1 > b0) s += `<rect x="${X(b0)}" y="${T}" width="${X(b1) - X(b0)}" height="${H - T - B}" fill="url(#band)" stroke="var(--teal)" stroke-width="1.5"/><text class="val" x="${(X(b0) + X(b1)) / 2}" y="${T - 4}" text-anchor="middle" style="font-size:15px">文獻範圍 100–130</text>`;
     for (const t of ticks(y0, y1, 4)) s += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 9}" y="${Y(t) + 5}" text-anchor="end">${t}</text>`;
     for (const t of ticks(x0, x1, 8)) s += `<text x="${X(t)}" y="${H - B + 20}" text-anchor="middle">${t}</text>`;
     s += `<line x1="${X(mx)}" x2="${X(mx)}" y1="${T}" y2="${H - B}" stroke="var(--stone)" stroke-dasharray="6 5"/><line x1="${L}" x2="${W - R}" y1="${Y(my)}" y2="${Y(my)}" stroke="var(--stone)" stroke-dasharray="6 5"/>`;
     s += `<text x="${X(mx) + 6}" y="${H - B - 8}">速度中位數 ${fmt(mx)}</text><text x="${W - R - 6}" y="${Y(my) - 7}" text-anchor="end">穩定度中位數 ${fmt(my)}</text>`;
-    for (const p of placed) { const dot = `<circle cx="${X(p.pace)}" cy="${Y(p.steady)}" r="8" fill="var(--copper)" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(`孩子 ${p.kid}（${p.n} 局）\n每分鐘 ${fmt(p.pace, 0)} 下　穩定度 ${fmt(p.steady, 0)}\n「停」成功 ${pct(p.stop)}${pageOf(p.kid) ? "\n按一下看這個孩子" : ""}`)}"/>`;
+    for (const p of placed) { const dot = `<circle cx="${X(p.pace)}" cy="${Y(p.steady)}" r="8" fill="var(--copper)" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(`小朋友 ${p.kid}（${p.n} 局）\n每分鐘 ${fmt(p.pace, 0)} 下　穩定度 ${fmt(p.steady, 0)}\n「停」成功 ${pct(p.stop)}${pageOf(p.kid) ? "\n按一下看這個小朋友" : ""}`)}"/>`;
       s += pageOf(p.kid) ? `<a href="${pageOf(p.kid)}">${dot}</a>` : dot; }
     s += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">每分鐘幾下</text><text x="${L - 9}" y="${T - 2}" text-anchor="end">穩定度</text>`;
     el("c-kids").innerHTML = s + `</svg>`;
   })();
 
   // The same numbers as a table, sorted by whichever column is clicked.
-  const columns = [["kid", "孩子"], ["n", "局數"], ["pace", "速度（下／分）"], ["steady", "穩定度"], ["longest", "最長連跳"], ["breaks", "每局中斷"], ["ok", "事件成功率"], ["stop", "「停」成功率"], ["stars", "平均星數"]];
+  const columns = [["kid", "小朋友"], ["n", "局數"], ["pace", "速度（下／分）"], ["steady", "穩定度"], ["longest", "最長連跳"], ["breaks", "每局中斷"], ["ok", "事件成功率"], ["stop", "「停」成功率"], ["stars", "平均星數"]];
   rows.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null) - (y == null) || (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
   el("c-table").innerHTML = `<table><thead><tr>${columns.map(([k, name]) => `<th data-key="${k}"${k === sortKey ? ` data-dir="${sortDir}"` : ""}>${name}</th>`).join("")}</tr></thead><tbody>`
     + rows.map(r => `<tr><td>${pageOf(r.kid) ? `<a class="kid" href="${pageOf(r.kid)}">${esc(r.kid)}</a>` : esc(r.kid)}</td><td>${r.n}</td><td>${fmt(r.pace)}</td><td>${fmt(r.steady)}</td><td>${r.longest}</td><td>${fmt(r.breaks, 1)}</td>`
@@ -356,7 +356,7 @@ document.addEventListener("mousemove", e => {
   tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
 });
 el("sim").hidden = !DATA.simulated;
-el("simcount").textContent = `${new Set(DATA.runs.map(r => r.kid)).size} 個虛構的孩子、共 ${DATA.runs.length} 局，`;
+el("simcount").textContent = `${new Set(DATA.runs.map(r => r.kid)).size} 個虛構的小朋友、共 ${DATA.runs.length} 局，`;
 if (DATA.simulated) document.title += "（模擬資料）";
 render();
 </script>
