@@ -13,6 +13,12 @@
 | --- | --- | --- |
 | ![隕石](文件/圖片/meteor.png) | ![節奏隕石群](文件/圖片/rhythm.png) | ![衝刺](文件/圖片/sprint.png) |
 
+## 下載
+
+[下載 Windows 版（0.1.0，48 MB）](https://github.com/YUELIEN/SpaceJump/releases/download/v0.1.0/SpaceJump_Windows_0.1.0.zip)
+
+解壓縮後執行 `SpaceJump` 資料夾裡的 `SpaceJump.exe`，不用安裝。其他版本在 [Releases](https://github.com/YUELIEN/SpaceJump/releases)。
+
 ## 需要什麼
 
 | 項目 | 內容 |
@@ -35,7 +41,7 @@
 
 用 Unity Hub 開這個資料夾，場景在 `Assets/SpaceJump/Scenes`。在編輯器裡按 Play 可以用鍵盤試玩。
 
-建出來的遊戲（`Builds/`）不在版本控制裡，要自己在 Unity 用 Windows 平台建置。藍牙連線小程式的執行檔已經放在 `Assets/StreamingAssets/RopeBridge`，原始碼在 `Tools/RopeBridge`。
+建出來的遊戲（`Builds/`）不在版本控制裡，只想玩的話用上面的下載；要自己建就在 Unity 用 Windows 平台建置。藍牙連線小程式的執行檔已經放在 `Assets/StreamingAssets/RopeBridge`，原始碼在 `Tools/RopeBridge`。
 
 ## 資料夾
 
