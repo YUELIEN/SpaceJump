@@ -1,0 +1,4 @@
+# Built pages: made again from the data with build_dashboard.py and build_child.py.
+*_分析.html
+*_每個孩子/
+__pycache__/

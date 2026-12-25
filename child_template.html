@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太空跳跳隊 練習紀錄</title>
+<style>
+  /* The game's own art: cream paper with a faint pencil grid, pencil lines, copper. */
+  .viz-root {
+    color-scheme: light;
+    --paper: #F5F3EE; --surface-1: #FBFAF6; --pencil: #3A3D42; --stone: #63666B; --stone-soft: #9A9CA0;
+    --rule: rgba(58, 61, 66, 0.16); --grid: rgba(58, 61, 66, 0.10);
+    --copper: #C9743A; --copper-dark: #8A4B22; --teal: #2A9D8F; --indigo: #4A5A9A;
+    --text-primary: #2B2D31; --text-secondary: #55585D;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F5F3EE; }
+  .viz-root { min-height: 100vh; padding: 34px 36px 56px; color: var(--text-primary);
+    font: 16px/1.55 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+    background-color: var(--paper);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 44px 44px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 44px; line-height: 1.1; margin: 0 0 16px; font-weight: 800; letter-spacing: 5px; color: var(--copper); }
+  h1 small { display: block; font-size: 17px; letter-spacing: 1px; font-weight: 500; color: var(--text-secondary); margin-top: 8px; }
+  .sim { border: 1.5px dashed var(--pencil); background: var(--surface-1); border-radius: 3px; padding: 10px 16px; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+  .card { grid-column: span 6; background: var(--surface-1); border: 1.5px solid rgba(58, 61, 66, 0.6); border-radius: 3px; padding: 20px 22px 16px; min-width: 0;
+    box-shadow: 5px 6px 0 rgba(58, 61, 66, 0.07); }
+  .s2 { grid-column: span 2; } .s3 { grid-column: span 3; } .s4 { grid-column: span 4; }
+  .card h2 { font-size: 22px; margin: 0 0 12px; font-weight: 800; letter-spacing: 1.5px; }
+  .card h2::before { content: ""; display: inline-block; width: 10px; height: 22px; background: var(--copper); margin-right: 10px; vertical-align: -3px; }
+  .card p { margin: 4px 0 10px; color: var(--text-secondary); font-size: 15px; }
+  .hero { display: grid; grid-template-columns: 250px 1fr; gap: 30px; align-items: center; }
+  .big { border-right: 1.5px solid var(--rule); padding-right: 22px; }
+  .big b { display: block; font-size: 92px; font-weight: 800; line-height: 1; color: var(--copper); letter-spacing: -2px; }
+  .big span { font-size: 18px; font-weight: 700; }
+  .big small { display: block; color: var(--text-secondary); font-size: 14.5px; margin-top: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .tile { border: 1.5px solid var(--rule); border-radius: 3px; padding: 10px 16px; background: var(--paper); min-width: 0; }
+  .tile b { display: block; font-size: 32px; font-weight: 800; line-height: 1.15; }
+  .tile small { color: var(--text-secondary); font-size: 14px; }
+  .notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .notes li { padding-left: 22px; position: relative; font-size: 16.5px; }
+  .notes li::before { content: "★"; color: var(--copper); position: absolute; left: 0; }
+  .notes b { font-weight: 800; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 13.5px; }
+  svg text.val { fill: var(--text-primary); font-weight: 700; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .three h3 { font-size: 16.5px; font-weight: 800; margin: 6px 0 0; }
+  .sw { display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -1px; }
+  .levels { display: grid; gap: 10px; margin-top: 12px; }
+  .level { display: grid; grid-template-columns: 96px 110px 1fr; align-items: center; gap: 10px; border: 1.5px solid var(--rule); border-radius: 3px; padding: 11px 14px; background: var(--paper); }
+  .level b { font-size: 17px; font-weight: 800; }
+  .level .stars { font-size: 24px; letter-spacing: 3px; color: var(--copper); line-height: 1; }
+  .level .stars i { font-style: normal; color: rgba(58, 61, 66, 0.22); }
+  .level small { color: var(--text-secondary); font-size: 14.5px; }
+  [data-tip] { cursor: default; }
+  #tip { position: fixed; pointer-events: none; background: #3A3D42; color: #fff; box-shadow: 3px 4px 0 rgba(58, 61, 66, 0.18); padding: 7px 11px; border-radius: 3px; font-size: 14px; line-height: 1.5;
+    white-space: pre-line; z-index: 10; display: none; max-width: 300px; }
+  .scroll { max-height: 430px; overflow: auto; border-top: 1.5px solid var(--rule); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
+  th { position: sticky; top: 0; background: var(--surface-1); font-weight: 800; }
+  td.stars { color: var(--copper); letter-spacing: 2px; }
+  .foot { color: var(--text-secondary); font-size: 14.5px; margin: 18px 2px 0; }
+  .empty { color: var(--text-secondary); padding: 40px 0; text-align: center; }
+  @media (max-width: 900px) { .s2, .s3, .s4 { grid-column: span 6; } .hero, .three { grid-template-columns: 1fr; } .big { border: 0; } .tiles { grid-template-columns: repeat(2, 1fr); } }
+  @media print { .viz-root { background: #fff; padding: 0; } .card { box-shadow: none; break-inside: avoid; } .scroll { max-height: none; overflow: visible; } }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4"/></filter>
+    <pattern id="band" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#2A9D8F" fill-opacity="0.12"/><line x1="0" y1="0" x2="0" y2="8" stroke="#2A9D8F" stroke-opacity="0.5" stroke-width="2"/></pattern>
+  </defs></svg>
+  <h1><span id="title"></span><small id="sub"></small></h1>
+  <div class="sim" id="sim" hidden><b>這是模擬資料。</b>這位孩子是虛構的，由程式照假設的跳繩能力去玩遊戲本身的關卡邏輯產生，用來看版面長什麼樣子。</div>
+  <div class="grid">
+    <div class="card"><div class="hero"><div class="big" id="big"></div><div><div class="tiles" id="tiles"></div><ul class="notes" id="notes"></ul></div></div></div>
+    <div class="card"><h2>一次一次的變化</h2><div class="three" id="c-progress"></div></div>
+    <div class="card s3"><h2>五種動作</h2><div id="c-radar"></div></div>
+    <div class="card s3"><h2>玩過的關卡</h2><div class="levels" id="c-levels"></div></div>
+    <div class="card"><h2>每一次的紀錄</h2><div class="scroll" id="c-table"></div></div>
+  </div>
+</div></div>
+<div id="tip"></div>
+<script>
+const DATA = /*DATA*/null;
+const LEVELS = { moon: "月球", mars: "火星", saturn: "土星環", blackhole: "黑洞", endless: "無盡宇宙" };
+const SKILLS = ["跳準", "停住", "連跳", "衝刺", "節奏"];
+const SKILL_HOW = ["看準隕石跳一下", "衛星來時停住不跳", "不中斷地連續跳", "短時間內跳越多越好", "跟著自己的節拍跳"];
+const runs = DATA.runs.map((r, i) => ({ ...r, nth: i + 1 }));
+
+const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+const fmt = (v, d = 0) => v == null ? "—" : v.toFixed(d);
+const pct = v => v == null ? "—" : Math.round(v * 100) + "%";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const el = id => document.getElementById(id);
+const none = `<div class="empty">玩的次數還不夠，再玩幾次就會有圖</div>`;
+const day = d => d.slice(5, 10).replace("-", "/");
+
+function ticks(min, max, n) {
+  const raw = (max - min) / n, pow = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(m => m * pow).find(s => s >= raw);
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+
+// One line over the child's runs, a dot at each, the last one labelled. band: a range to shade behind it.
+function lineChart(key, o) {
+  const pts = runs.filter(r => r[key] != null).map(r => ({ x: r.nth, y: r[key], r }));
+  if (pts.length < 2) return none;
+  const W = 400, H = 250, L = 44, R = 50, T = 14, B = 34;
+  let lo = Math.min(...pts.map(p => p.y)), hi = Math.max(...pts.map(p => p.y));
+  if (o.band) { if (hi < o.band[0]) hi = o.band[0] + 4; if (lo > o.band[1]) lo = o.band[1] - 4; }   // keep an edge of the band in sight
+  const pad = (hi - lo || 1) * 0.15, y0 = lo - pad, y1 = hi + pad, x0 = 1, x1 = runs.length;
+  const X = v => L + (W - L - R) * (v - x0) / (x1 - x0 || 1), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)}">`;
+  if (o.band) { const a = Math.max(y0, o.band[0]), b = Math.min(y1, o.band[1]);
+    if (b > a) s += `<rect x="${L}" y="${Y(b)}" width="${W - L - R}" height="${Y(a) - Y(b)}" fill="url(#band)"/><text class="val" x="${W - R - 6}" y="${Y(b) + 17}" text-anchor="end">文獻範圍 100–130</text>`; }
+  for (const t of ticks(y0, y1, 4)) s += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 9}" y="${Y(t) + 5}" text-anchor="end">${t}</text>`;
+  const every = Math.ceil(runs.length / 10);
+  for (let n = 1; n <= runs.length; n++) if (n === 1 || n % every === 0) s += `<text x="${X(n)}" y="${H - 10}" text-anchor="middle">${n}</text>`;
+  s += `<g filter="url(#rough)"><path d="M${pts.map(p => `${X(p.x)},${Y(p.y)}`).join("L")}" fill="none" stroke="${o.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+  for (const p of pts) s += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="5" fill="${o.color}" stroke="var(--surface-1)" stroke-width="2"/>`
+    + `<rect x="${X(p.x) - 14}" y="${T}" width="28" height="${H - T - B}" fill="transparent" data-tip="${esc(`第 ${p.x} 次　${day(p.r.date)}　${LEVELS[p.r.level] || p.r.level}\n${o.label} ${fmt(p.y, 0)}`)}"/>`;
+  const last = pts[pts.length - 1];
+  s += `<text class="val" x="${X(last.x) + 10}" y="${Y(last.y) + 5}" style="font-size:16px">${fmt(last.y, 0)}</text>`;
+  return s + `</svg>`;
+}
+
+// The first runs against the latest ones: three each when there are six or more, else the first against the last.
+function change(key) {
+  const v = runs.map(r => r[key]).filter(x => x != null);
+  if (v.length < 2) return null;
+  const k = v.length >= 6 ? 3 : 1;
+  return { from: mean(v.slice(0, k)), to: mean(v.slice(-k)), k };
+}
+
+el("title").textContent = `太空員 ${DATA.number} 的練習紀錄`;
+document.title = `太空員 ${DATA.number} 練習紀錄` + (DATA.simulated ? "（模擬資料）" : "");
+el("sim").hidden = !DATA.simulated;
+const days = new Set(runs.map(r => r.date.slice(0, 10)));
+el("sub").textContent = runs.length ? `太空跳跳隊　${runs[0].date.slice(0, 10)} 到 ${runs[runs.length - 1].date.slice(0, 10)}` : "太空跳跳隊";
+
+const best = Math.max(0, ...runs.map(r => r.longest));
+el("big").innerHTML = `<b>${best}</b><span>下　最長連跳</span>`;
+const bestStars = {}; for (const r of runs) if (r.finished) bestStars[r.level] = Math.max(bestStars[r.level] || 0, r.stars);
+el("tiles").innerHTML = [[runs.length, "次練習"], [days.size, "天"], [runs.reduce((s, r) => s + r.jumps, 0).toLocaleString(), "下跳躍"],
+  [Object.values(bestStars).reduce((s, v) => s + v, 0), "顆星"]].map(t => `<div class="tile"><b>${t[0]}</b><small>${t[1]}</small></div>`).join("");
+
+// The five skills, summed over all the child's runs.
+const tries = [0, 0, 0, 0, 0], wins = [0, 0, 0, 0, 0];
+for (const r of runs) for (let i = 0; i < 5; i++) { tries[i] += r.tries[i]; wins[i] += r.wins[i]; }
+const rates = tries.map((n, i) => n >= 3 ? wins[i] / n : null);
+
+const notes = [];
+const words = (c, unit, name) => {
+  if (!c) return;
+  const d = c.to - c.from, when = c.k === 3 ? "最近三次平均" : "最近一次", was = c.k === 3 ? "一開始三次平均" : "第一次";
+  notes.push(Math.abs(d) < 1.5 ? `${name}${when} <b>${fmt(c.to)}</b>${unit}，和${was}差不多`
+    : `${name}${was} ${fmt(c.from)}${unit}，${when} <b>${fmt(c.to)}</b>${unit}`);
+};
+words(change("longest"), " 下", "最長連跳：");
+words(change("pace"), " 下／分鐘", "速度：");
+const known = rates.map((v, i) => [v, i]).filter(x => x[0] != null).sort((a, b) => b[0] - a[0]);
+if (known.length >= 2) {
+  notes.push(`最拿手的動作是<b>${SKILLS[known[0][1]]}</b>（${SKILL_HOW[known[0][1]]}），成功 ${pct(known[0][0])}`);
+  const low = known[known.length - 1];
+  if (low[0] < known[0][0] - 0.05) notes.push(`可以多練的是<b>${SKILLS[low[1]]}</b>（${SKILL_HOW[low[1]]}），成功 ${pct(low[0])}`);
+}
+el("notes").innerHTML = notes.map(n => `<li>${n}</li>`).join("");
+
+el("c-progress").innerHTML = [
+  ["最長連跳（下）", "longest", "var(--indigo)", null],
+  ["速度（每分鐘幾下）", "pace", "var(--copper)", [100, 130]],
+  ["穩定度（0–100）", "steady", "var(--teal)", null],
+].map(([title, key, color, band]) => `<div><h3><span class="sw" style="background:${color}"></span>${title}</h3>${lineChart(key, { label: title.replace(/（.*/, ""), color, band })}</div>`).join("");
+
+// The five skills on a wheel.
+(() => {
+  if (rates.every(v => v == null)) { el("c-radar").innerHTML = none; return; }
+  const W = 480, H = 350, cx = W / 2, cy = 176, R = 116;
+  const at = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="五種動作的成功率">`;
+  for (const ring of [1, 0.75, 0.5, 0.25]) s += `<polygon points="${SKILLS.map((_, i) => at(i, ring).join(",")).join(" ")}" fill="${ring === 1 ? "var(--paper)" : "none"}" stroke="var(--rule)" stroke-width="${ring === 1 ? 1.5 : 1}"/>`;
+  SKILLS.forEach((_, i) => { const [x, y] = at(i, 1); s += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--rule)"/>`; });
+  for (const ring of [0.5, 1]) s += `<text x="${cx + 5}" y="${cy - R * ring + 14}" style="font-size:12px">${ring * 100}%</text>`;
+  s += `<g filter="url(#rough)"><polygon points="${rates.map((v, i) => at(i, v ?? 0).join(",")).join(" ")}" fill="var(--copper)" fill-opacity="0.28" stroke="var(--copper)" stroke-width="3" stroke-linejoin="round"/></g>`;
+  SKILLS.forEach((name, i) => {
+    const [lx, ly] = at(i, 1.27);
+    if (rates[i] != null) { const [x, y] = at(i, rates[i]);
+      s += `<circle cx="${x}" cy="${y}" r="6" fill="var(--copper)" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(`${name}：${SKILL_HOW[i]}\n成功 ${wins[i]} / ${tries[i]} 次`)}"/>`; }
+    s += `<text class="val" x="${lx}" y="${ly - 2}" text-anchor="middle" style="font-size:16px">${name}</text><text x="${lx}" y="${ly + 16}" text-anchor="middle">${rates[i] == null ? "還沒玩到" : pct(rates[i])}</text>`;
+  });
+  el("c-radar").innerHTML = s + `</svg>`;
+})();
+
+// The levels the child has played.
+el("c-levels").innerHTML = Object.keys(LEVELS).filter(k => runs.some(r => r.level === k)).map(k => {
+  const mine = runs.filter(r => r.level === k), stars = bestStars[k] || 0;
+  return `<div class="level"><b>${LEVELS[k]}</b><span class="stars" aria-label="${stars} 顆星">${"★".repeat(stars)}<i>${"★".repeat(3 - stars)}</i></span>`
+    + `<small>玩了 ${mine.length} 次　最高 ${Math.max(...mine.map(r => r.score)).toLocaleString()} 分</small></div>`;
+}).join("") || none;
+
+el("c-table").innerHTML = `<table><thead><tr><th>第幾次</th><th>日期</th><th>關卡</th><th>星星</th><th>跳躍數</th><th>速度（下／分）</th><th>穩定度</th><th>最長連跳</th><th>中斷次數</th></tr></thead><tbody>`
+  + [...runs].reverse().map(r => `<tr><td>${r.nth}</td><td>${day(r.date)}</td><td>${LEVELS[r.level] || esc(r.level)}</td><td class="stars">${r.finished ? "★".repeat(r.stars) || "—" : "沒玩完"}</td>`
+    + `<td>${r.jumps}</td><td>${fmt(r.pace)}</td><td>${fmt(r.steady)}</td><td>${r.longest}</td><td>${r.breaks}</td></tr>`).join("") + `</tbody></table>`;
+
+const tip = el("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.textContent = t.getAttribute("data-tip");
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14) + "px";
+  tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
+});
+</script>
+</body>
+</html>
