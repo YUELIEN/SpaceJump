@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太空跳跳隊 資料分析</title>
+<style>
+  /* The game's own art: cream paper with a faint pencil grid, pencil lines, copper. */
+  .viz-root {
+    color-scheme: light;
+    --paper: #F5F3EE; --surface-1: #FBFAF6; --pencil: #3A3D42; --stone: #63666B; --stone-soft: #9A9CA0;
+    --rule: rgba(58, 61, 66, 0.16); --grid: rgba(58, 61, 66, 0.10);
+    --copper: #C9743A; --copper-dark: #8A4B22; --teal: #2A9D8F; --indigo: #4A5A9A; --wine: #8E3B4A;
+    --o1: #E0A877; --o2: #C9743A; --o3: #A85C2B; --o4: #6E3A19;
+    --text-primary: #2B2D31; --text-secondary: #55585D;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F5F3EE; }
+  .viz-root { min-height: 100vh; padding: 34px 36px 56px; color: var(--text-primary);
+    font: 16px/1.55 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+    background-color: var(--paper);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 44px 44px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 46px; line-height: 1.1; margin: 0; font-weight: 800; letter-spacing: 6px; color: var(--copper); }
+  h1 small { display: block; font-size: 17px; letter-spacing: 1px; font-weight: 500; color: var(--text-secondary); margin-top: 8px; }
+  .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .filters span { color: var(--text-secondary); margin-right: 2px; }
+  .filters button { font: inherit; font-weight: 600; padding: 8px 18px; border: 1.5px solid var(--pencil); background: var(--surface-1); color: var(--pencil); cursor: pointer; border-radius: 3px; }
+  .filters button[aria-pressed="true"] { background: var(--copper); border-color: var(--copper-dark); color: #fff; }
+  .sim { border: 1.5px dashed var(--pencil); background: var(--surface-1); border-radius: 3px; padding: 10px 16px; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+  .card { grid-column: span 3; background: var(--surface-1); border: 1.5px solid rgba(58, 61, 66, 0.6); border-radius: 3px; padding: 20px 22px 16px; min-width: 0;
+    box-shadow: 5px 6px 0 rgba(58, 61, 66, 0.07); }
+  .s2 { grid-column: span 2; } .s4 { grid-column: span 4; } .s6 { grid-column: span 6; }
+  .card h2 { font-size: 22px; margin: 0 0 12px; font-weight: 800; letter-spacing: 1.5px; }
+  .card h2::before { content: ""; display: inline-block; width: 10px; height: 22px; background: var(--copper); margin-right: 10px; vertical-align: -3px; }
+  .card p { margin: 4px 0 10px; color: var(--text-secondary); font-size: 15px; }
+  .hero { display: grid; grid-template-columns: 280px 1fr; gap: 30px; align-items: center; }
+  .big { border-right: 1.5px solid var(--rule); padding-right: 22px; }
+  .big b { display: block; font-size: 96px; font-weight: 800; line-height: 1; color: var(--copper); letter-spacing: -2px; }
+  .big span { font-size: 18px; font-weight: 700; }
+  .big small { display: block; color: var(--text-secondary); font-size: 14.5px; margin-top: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .tile { border: 1.5px solid var(--rule); border-radius: 3px; padding: 10px 16px; background: var(--paper); min-width: 0; }
+  .tile b { display: block; font-size: 34px; font-weight: 800; line-height: 1.15; }
+  .tile small { color: var(--text-secondary); font-size: 14px; }
+  .notes { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; }
+  .notes li { padding-left: 22px; position: relative; font-size: 16.5px; }
+  .notes li::before { content: "★"; color: var(--copper); position: absolute; left: 0; }
+  .notes b { font-weight: 800; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 13.5px; }
+  svg text.val { fill: var(--text-primary); font-weight: 700; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .three h3 { font-size: 16.5px; font-weight: 800; margin: 6px 0 0; }
+  .sw { display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -1px; }
+  .legend { display: flex; gap: 6px 20px; flex-wrap: wrap; font-size: 15px; margin: 2px 0 8px; }
+  .legend b { font-weight: 800; }
+  [data-tip] { cursor: default; }
+  [data-tip]:hover { opacity: 0.78; }
+  #tip { position: fixed; pointer-events: none; background: #3A3D42; color: #fff; box-shadow: 3px 4px 0 rgba(58, 61, 66, 0.18); padding: 7px 11px; border-radius: 3px; font-size: 14px; line-height: 1.5;
+    white-space: pre-line; z-index: 10; display: none; max-width: 300px; }
+  .scroll { max-height: 430px; overflow: auto; border-top: 1.5px solid var(--rule); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 12px; border-bottom: 1px solid var(--rule); }
+  th:first-child, td:first-child { text-align: left; }
+  th { position: sticky; top: 0; background: var(--surface-1); font-weight: 800; cursor: pointer; user-select: none; white-space: nowrap; }
+  th[data-dir]::after { content: " ▲"; color: var(--copper); } th[data-dir="-1"]::after { content: " ▼"; }
+  a.kid { color: var(--copper-dark); font-weight: 700; }
+  svg a { cursor: pointer; }
+  .empty { color: var(--text-secondary); padding: 40px 0; text-align: center; }
+  @media (max-width: 1000px) { .card, .s2, .s4 { grid-column: span 6; } .hero, .three, .notes { grid-template-columns: 1fr; } .big { border: 0; } .tiles { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <!-- A slight wobble, so that marks look drawn with a pencil like the game's lines. -->
+    <filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4"/></filter>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#3A3D42" stroke-opacity="0.16" stroke-width="1.6"/></pattern>
+    <pattern id="band" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#2A9D8F" fill-opacity="0.12"/><line x1="0" y1="0" x2="0" y2="8" stroke="#2A9D8F" stroke-opacity="0.5" stroke-width="2"/></pattern>
+  </defs></svg>
+  <header>
+    <h1>太空跳跳隊<small id="sub"></small></h1>
+    <div class="filters" id="filters"><span>關卡</span></div>
+  </header>
+  <div class="sim" id="sim" hidden><b>這是模擬資料。</b><span id="simcount"></span>由程式照假設的跳繩能力去玩遊戲本身的關卡邏輯產生，用來看版面長什麼樣子。數字不代表真的小朋友。</div>
+  <div class="grid">
+    <div class="card s6"><div class="hero"><div class="big" id="big"></div><div><div class="tiles" id="tiles"></div><ul class="notes" id="notes"></ul></div></div></div>
+    <div class="card s2"><h2>五種動作</h2><div id="c-radar"></div></div>
+    <div class="card s2"><h2>玩到幾顆星</h2><div id="c-stars"></div></div>
+    <div class="card s2"><h2>一局裡的速度</h2><div id="c-fade"></div></div>
+    <div class="card s4"><h2>哪裡最難</h2><div id="c-heat"></div></div>
+    <div class="card s2"><h2>孩子跳多快</h2><div id="c-pace"></div></div>
+    <div class="card s6"><h2>越玩越好嗎</h2><div class="three" id="c-progress"></div></div>
+    <div class="card s6"><h2>每個孩子在哪裡</h2><div class="legend" id="c-types"></div><div id="c-kids"></div></div>
+    <div class="card s6"><h2>每個孩子</h2><div class="scroll" id="c-table"></div></div>
+  </div>
+</div></div>
+<div id="tip"></div>
+<script>
+const DATA = /*DATA*/null;
+const LEVELS = { moon: "月球", mars: "火星", saturn: "土星環", blackhole: "黑洞", endless: "無盡宇宙" };
+const EVENTS = { Meteor: "隕石（跳）", Satellite: "衛星（停）", Alien: "外星朋友（連跳 5 下）", BeatGroup: "節奏隕石群", BlackHoleMonster: "關底的怪（20 秒連跳）",
+  Sandstorm: "沙塵暴（站住 3 秒）", RingDive: "跳環（連跳 8 下）", Sprint: "衝刺（黑洞鎖）" };
+const SKILLS = [["Jump", "跳準"], ["Stop", "停住"], ["Run", "連跳"], ["Sprint", "衝刺"], ["Rhythm", "節奏"]];
+const C = { copper: "var(--copper)", teal: "var(--teal)", indigo: "var(--indigo)", wine: "var(--wine)" };
+let level = "all", sortKey = "kid", sortDir = 1;
+
+const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+const quantile = (a, q) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), p = (s.length - 1) * q, i = Math.floor(p); return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (p - i); };
+const fmt = (v, d = 0) => v == null ? "—" : v.toFixed(d);
+const pct = v => v == null ? "—" : Math.round(v * 100) + "%";
+const signed = (v, d = 0) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const el = id => document.getElementById(id);
+const none = `<div class="empty">資料不夠</div>`;
+// Where a child's own page is, when the pages were built beside this one.
+const pageOf = kid => DATA.childDir ? encodeURI(`${DATA.childDir}/${kid}.html`) : null;
+
+function ticks(min, max, n) {
+  const raw = (max - min) / n, pow = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(m => m * pow).find(s => s >= raw);
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+// A bar with its data end rounded and its other end flat on the baseline.
+function barUp(x, y, w, h, color, tip) {
+  const r = Math.min(4, w / 2, h);
+  return `<path d="M${x},${y + h}V${y + r}q0,${-r} ${r},${-r}H${x + w - r}q${r},0 ${r},${r}V${y + h}Z" fill="${color}" data-tip="${esc(tip)}"/>`;
+}
+
+// One line with a band behind it, a dot at each point, and a label on the last.
+function lineChart(points, o) {
+  const W = o.W, H = o.H, L = 46, R = 52, T = 14, B = 34;
+  const pts = points.filter(p => p.y != null);
+  if (pts.length < 2) return none;
+  const lo = Math.min(...pts.map(p => p.lo ?? p.y)), hi = Math.max(...pts.map(p => p.hi ?? p.y));
+  const pad = (hi - lo || 1) * 0.12, y0 = lo - pad, y1 = hi + pad;
+  const xs = points.map(p => p.x), x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const X = v => L + (W - L - R) * (v - x0) / (x1 - x0 || 1), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)}">`;
+  for (const t of ticks(y0, y1, 4)) s += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 9}" y="${Y(t) + 5}" text-anchor="end">${t}</text>`;
+  for (const p of points) if (!o.xEvery || p.x % o.xEvery === 0) s += `<text x="${X(p.x)}" y="${H - 10}" text-anchor="middle">${o.xLabel(p.x)}</text>`;
+  s += `<g filter="url(#rough)">`;
+  if (pts[0].lo != null) s += `<path d="M${pts.map(p => `${X(p.x)},${Y(p.hi)}`).join("L")}L${[...pts].reverse().map(p => `${X(p.x)},${Y(p.lo)}`).join("L")}Z" fill="${o.color}" opacity="0.16"/>`;
+  s += `<path d="M${pts.map(p => `${X(p.x)},${Y(p.y)}`).join("L")}" fill="none" stroke="${o.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+  for (const p of pts) s += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="5" fill="${o.color}" stroke="var(--surface-1)" stroke-width="2"/>`
+    + `<rect x="${X(p.x) - 14}" y="${T}" width="28" height="${H - T - B}" fill="transparent" data-tip="${esc(o.tip(p))}"/>`;
+  const last = pts[pts.length - 1];
+  s += `<text class="val" x="${X(last.x) + 10}" y="${Y(last.y) + 5}" style="font-size:16px">${fmt(last.y, 0)}</text>`;
+  return s + `</svg>`;
+}
+
+function render() {
+  const keep = DATA.runs.map(r => level === "all" || r.level === level);
+  const runs = DATA.runs.filter((r, i) => keep[i]);
+  const events = DATA.events.filter(e => keep[e[0]]);
+  const kids = [...new Set(runs.map(r => r.kid))];
+  const done = runs.filter(r => r.finished);
+  const paces = runs.map(r => r.pace).filter(v => v != null);
+  const upto = Math.max(0, ...runs.map(r => r.nth));
+  const nthMean = (n, key) => mean(runs.filter(r => r.nth === n && r[key] != null).map(r => r[key]));
+
+  el("sub").textContent = runs.length ? `資料分析　${runs[0].date.slice(0, 10)} 到 ${runs[runs.length - 1].date.slice(0, 10)}` : "資料分析　沒有資料";
+  el("big").innerHTML = `<b>${fmt(mean(paces))}</b><span>下／分鐘　平均速度</span>`;
+  el("tiles").innerHTML = [[kids.length, "個孩子"], [runs.length.toLocaleString(), "局"], [runs.reduce((s, r) => s + r.jumps, 0).toLocaleString(), "下跳躍"],
+    [runs.length ? pct(done.length / runs.length) : "—", "玩到結束"]].map(t => `<div class="tile"><b>${t[0]}</b><small>${t[1]}</small></div>`).join("");
+
+  // Success by kind of event, and by skill.
+  const byType = {}, bySkill = {}, byCell = {};
+  for (const e of events) {
+    (byType[e[1]] ||= { n: 0, ok: 0 }).n++; byType[e[1]].ok += e[3];
+    (bySkill[e[2]] ||= { n: 0, ok: 0 }).n++; bySkill[e[2]].ok += e[3];
+  }
+  for (const e of DATA.events) { const k = e[1] + "|" + DATA.runs[e[0]].level; (byCell[k] ||= { n: 0, ok: 0 }).n++; byCell[k].ok += e[3]; }
+  const hardest = Object.entries(byType).map(([t, v]) => ({ t, rate: v.ok / v.n })).sort((a, b) => a.rate - b.rate)[0];
+
+  // The children, one row each, and which of the four kinds each is.
+  const rows = kids.map(kid => {
+    const mine = runs.filter(r => r.kid === kid), idx = new Set(DATA.runs.map((r, i) => r.kid === kid && keep[i] ? i : -1));
+    const stop = events.filter(e => idx.has(e[0]) && e[2] === "Stop"), all = events.filter(e => idx.has(e[0]));
+    return { kid, n: mine.length, pace: mean(mine.map(r => r.pace).filter(v => v != null)), steady: mean(mine.map(r => r.steady).filter(v => v != null)),
+      longest: Math.max(...mine.map(r => r.longest)), breaks: mean(mine.map(r => r.breaks)), stars: mean(mine.filter(r => r.finished).map(r => r.stars)),
+      stop: stop.length ? mean(stop.map(e => e[3])) : null, ok: all.length ? mean(all.map(e => e[3])) : null };
+  });
+  const placed = rows.filter(r => r.pace != null && r.steady != null);
+  const mx = quantile(placed.map(p => p.pace), 0.5), my = quantile(placed.map(p => p.steady), 0.5);
+
+  const notes = [];
+  if (hardest) notes.push(`最難的是<b>${(EVENTS[hardest.t] || hardest.t).replace(/（.*/, "")}</b>，成功率 <b>${pct(hardest.rate)}</b>`);
+  if (upto >= 3 && nthMean(1, "pace") != null && nthMean(upto, "pace") != null)
+    notes.push(`第 1 次到第 ${upto} 次，速度 <b>${signed(nthMean(upto, "pace") - nthMean(1, "pace"))}</b> 下／分，最長連跳 <b>${signed(nthMean(upto, "longest") - nthMean(1, "longest"))}</b> 下`);
+  const fades = runs.map(r => r.fade).filter(v => v != null);
+  if (fades.length) { const f = mean(fades); notes.push(`一局的後段比前段<b>${f < -0.5 ? "慢 " + fmt(-f, 0) + "%" : f > 0.5 ? "快 " + fmt(f, 0) + "%" : "差不多"}</b>`); }
+  if (runs.length) notes.push(`平均一局中斷 <b>${fmt(mean(runs.map(r => r.breaks)), 1)}</b> 次，最長連跳平均 <b>${fmt(mean(runs.map(r => r.longest)))}</b> 下`);
+  el("notes").innerHTML = notes.map(n => `<li>${n}</li>`).join("");
+
+  // The five skills on a wheel.
+  (() => {
+    const W = 380, H = 330, cx = W / 2, cy = 168, R = 112;
+    const at = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
+    const vals = SKILLS.map(([k]) => bySkill[k] ? bySkill[k].ok / bySkill[k].n : null);
+    if (vals.every(v => v == null)) { el("c-radar").innerHTML = none; return; }
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="五種動作的成功率">`;
+    for (const ring of [1, 0.75, 0.5, 0.25]) s += `<polygon points="${SKILLS.map((_, i) => at(i, ring).join(",")).join(" ")}" fill="${ring === 1 ? "var(--paper)" : "none"}" stroke="var(--rule)" stroke-width="${ring === 1 ? 1.5 : 1}"/>`;
+    SKILLS.forEach((_, i) => { const [x, y] = at(i, 1); s += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--rule)"/>`; });
+    for (const ring of [0.5, 1]) s += `<text x="${cx + 5}" y="${cy - R * ring + 14}" style="font-size:12px">${ring * 100}%</text>`;
+    s += `<g filter="url(#rough)"><polygon points="${vals.map((v, i) => at(i, v ?? 0).join(",")).join(" ")}" fill="var(--copper)" fill-opacity="0.28" stroke="var(--copper)" stroke-width="3" stroke-linejoin="round"/></g>`;
+    SKILLS.forEach(([k, name], i) => {
+      const [x, y] = at(i, vals[i] ?? 0), [lx, ly] = at(i, 1.26), v = bySkill[k];
+      s += `<circle cx="${x}" cy="${y}" r="6" fill="var(--copper)" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(`${name}\n成功 ${v ? v.ok : 0} / ${v ? v.n : 0} 次`)}"/>`
+        + `<text class="val" x="${lx}" y="${ly - 2}" text-anchor="middle" style="font-size:16px">${name}</text><text x="${lx}" y="${ly + 16}" text-anchor="middle">${pct(vals[i])}</text>`;
+    });
+    el("c-radar").innerHTML = s + `</svg>`;
+  })();
+
+  // Stars: a ring, and its parts named beside it.
+  (() => {
+    if (!runs.length) { el("c-stars").innerHTML = none; return; }
+    const parts = [["三顆星", done.filter(r => r.stars === 3).length, "var(--o4)"], ["兩顆星", done.filter(r => r.stars === 2).length, "var(--o2)"],
+      ["一顆星", done.filter(r => r.stars <= 1).length, "var(--o1)"], ["中途離開", runs.length - done.length, "var(--stone-soft)"]];
+    const W = 380, H = 330, cx = 118, cy = 165, r1 = 104, r0 = 62;
+    let a = -Math.PI / 2, s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="星數分布"><g filter="url(#rough)">`;
+    for (const [name, n, color] of parts) {
+      if (!n) continue;
+      const b = a + 2 * Math.PI * n / runs.length, big = b - a > Math.PI ? 1 : 0, e = Math.min(b, a + 2 * Math.PI - 1e-4);
+      const p = (r, t) => `${cx + r * Math.cos(t)},${cy + r * Math.sin(t)}`;
+      s += `<path d="M${p(r1, a)}A${r1},${r1} 0 ${big} 1 ${p(r1, e)}L${p(r0, e)}A${r0},${r0} 0 ${big} 0 ${p(r0, a)}Z" fill="${color}" stroke="var(--surface-1)" stroke-width="2.5" data-tip="${esc(`${name}\n${n} 局（${pct(n / runs.length)}）`)}"/>`;
+      a = b;
+    }
+    s += `</g><text class="val" x="${cx}" y="${cy + 4}" text-anchor="middle" style="font-size:38px;font-weight:800">${pct(done.length / runs.length)}</text><text x="${cx}" y="${cy + 26}" text-anchor="middle">玩到結束</text>`;
+    parts.forEach(([name, n, color], i) => {
+      const y = 92 + i * 46;
+      s += `<rect x="250" y="${y - 13}" width="15" height="15" fill="${color}"/><text class="val" x="273" y="${y}" style="font-size:16px">${name}</text><text x="273" y="${y + 19}">${n} 局　${pct(n / runs.length)}</text>`;
+    });
+    el("c-stars").innerHTML = s + `</svg>`;
+  })();
+
+  // Where it is hardest: kind of event against level. Always all the levels, whatever is chosen above.
+  (() => {
+    const cols = Object.keys(LEVELS).filter(k => DATA.runs.some(r => r.level === k));
+    const types = Object.keys(EVENTS).filter(t => cols.some(c => byCell[t + "|" + c]));
+    if (!types.length) { el("c-heat").innerHTML = none; return; }
+    const rate = t => { let n = 0, ok = 0; for (const c of cols) { const v = byCell[t + "|" + c]; if (v) { n += v.n; ok += v.ok; } } return ok / n; };
+    types.sort((a, b) => rate(a) - rate(b));
+    const W = 780, L = 212, T = 30, ch = 34, cw = (W - L - 8) / cols.length, H = T + types.length * ch + 4;
+    const lerp = (a, b, k) => Math.round(a + (b - a) * k);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="各關卡各事件的成功率">`;
+    cols.forEach((c, j) => { s += `<text class="val" x="${L + j * cw + cw / 2}" y="18" text-anchor="middle" style="font-size:15.5px">${LEVELS[c]}</text>`; });
+    types.forEach((t, i) => {
+      const y = T + i * ch;
+      s += `<text class="val" x="${L - 12}" y="${y + ch / 2 + 5}" text-anchor="end" style="font-size:15px;font-weight:600">${EVENTS[t]}</text>`;
+      cols.forEach((c, j) => {
+        const v = byCell[t + "|" + c], x = L + j * cw;
+        if (!v) { s += `<rect x="${x + 1.5}" y="${y + 1.5}" width="${cw - 3}" height="${ch - 3}" fill="url(#hatch)"/>`; return; }
+        const r = v.ok / v.n, k = Math.min(1, (1 - r) / 0.6);     // 40% managed or fewer is the darkest
+        const fill = `rgb(${lerp(246, 138, k)},${lerp(232, 75, k)},${lerp(214, 34, k)})`;
+        s += `<rect x="${x + 1.5}" y="${y + 1.5}" width="${cw - 3}" height="${ch - 3}" rx="2" fill="${fill}" data-tip="${esc(`${LEVELS[c]}・${EVENTS[t]}\n成功 ${v.ok} / ${v.n} 次`)}"/>`
+          + `<text x="${x + cw / 2}" y="${y + ch / 2 + 5}" text-anchor="middle" style="font-size:15px;font-weight:700;fill:${k > 0.5 ? "#fff" : "#2B2D31"};pointer-events:none">${pct(r)}</text>`;
+      });
+    });
+    el("c-heat").innerHTML = s + `</svg>`;
+  })();
+
+  // How fast: a histogram of the runs' speeds.
+  (() => {
+    if (!paces.length) { el("c-pace").innerHTML = none; return; }
+    const W = 400, H = 330, L = 40, R = 10, T = 26, B = 50, step = 5, from = 70, to = 150;
+    const bins = []; for (let b = from; b < to; b += step) bins.push({ b, n: paces.filter(v => v >= b && v < b + step).length });
+    const top = Math.max(...bins.map(x => x.n), 1), X = v => L + (W - L - R) * (v - from) / (to - from), Y = n => T + (H - T - B) * (1 - n / top);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="速度分布">`;
+    s += `<rect x="${X(100)}" y="${T}" width="${X(130) - X(100)}" height="${H - T - B}" fill="url(#band)" stroke="var(--teal)" stroke-width="1.5"/><text class="val" x="${(X(100) + X(130)) / 2}" y="${T - 8}" text-anchor="middle">文獻範圍 100–130</text>`;
+    for (const t of ticks(0, top, 4)) s += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 9}" y="${Y(t) + 5}" text-anchor="end">${t}</text>`;
+    s += `<g filter="url(#rough)">`;
+    for (const x of bins) if (x.n) s += barUp(X(x.b) + 1, Y(x.n), X(x.b + step) - X(x.b) - 2, Y(0) - Y(x.n), "var(--copper)", `每分鐘 ${x.b}–${x.b + step} 下\n${x.n} 局`);
+    s += `</g><line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--pencil)" stroke-width="1.5"/>`;
+    for (let v = from; v <= to; v += 20) s += `<text x="${X(v)}" y="${H - B + 19}" text-anchor="middle">${v}</text>`;
+    s += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">每分鐘幾下</text><text x="${L - 9}" y="${T - 8}" text-anchor="end">局數</text>`;
+    el("c-pace").innerHTML = s + `</svg>`;
+  })();
+
+  // The speed through a run.
+  (() => {
+    const points = [];
+    for (let b = 0; b < 16; b++) {
+      const v = runs.map(r => r.curve[b]).filter(x => x != null);
+      if (v.length >= 5) points.push({ x: b * 10, y: mean(v), n: v.length, lo: quantile(v, 0.25), hi: quantile(v, 0.75) });
+    }
+    el("c-fade").innerHTML = lineChart(points, { W: 400, H: 330, label: "一局裡的速度", color: C.copper, xEvery: 30, xLabel: x => `${x} 秒`,
+      tip: p => `第 ${p.x}–${p.x + 10} 秒（${p.n} 局）\n平均每分鐘 ${fmt(p.y, 1)} 下\n中間一半 ${fmt(p.lo, 0)}–${fmt(p.hi, 0)}` });
+  })();
+
+  // Getting better: each child's nth run, averaged over the children. A colour for each measure.
+  (() => {
+    const make = (title, key, color) => {
+      const points = [];
+      for (let n = 1; n <= upto; n++) {
+        const v = runs.filter(r => r.nth === n && r[key] != null).map(r => r[key]);
+        if (v.length >= 3) points.push({ x: n, y: mean(v), lo: quantile(v, 0.25), hi: quantile(v, 0.75), n: v.length });
+      }
+      return `<div><h3><span class="sw" style="background:${color}"></span>${title}</h3>` + lineChart(points, { W: 400, H: 250, label: title, color,
+        xLabel: x => upto > 6 ? `${x}` : `第 ${x} 次`, tip: p => `第 ${p.x} 次（${p.n} 局）\n平均 ${fmt(p.y, 1)}\n中間一半 ${fmt(p.lo, 0)}–${fmt(p.hi, 0)}` }) + `</div>`;
+    };
+    el("c-progress").innerHTML = make("速度（每分鐘幾下）", "pace", C.copper) + make("穩定度（0–100）", "steady", C.teal) + make("最長連跳（下）", "longest", C.indigo);
+  })();
+
+  // The children: speed against evenness.
+  (() => {
+    if (placed.length < 4) { el("c-kids").innerHTML = none; el("c-types").innerHTML = ""; return; }
+    const inside = placed.filter(p => p.pace >= 100 && p.pace <= 130).length;
+    el("c-types").innerHTML = `<span><b>${placed.length}</b> 個孩子裡，<b>${inside}</b> 個（${pct(inside / placed.length)}）的平均速度在文獻範圍 100–130 內</span>`;
+    const W = 1200, H = 400, L = 50, R = 20, T = 16, B = 50;
+    const xs = placed.map(p => p.pace), ys = placed.map(p => p.steady), px = (Math.max(...xs) - Math.min(...xs) || 1) * 0.06, py = (Math.max(...ys) - Math.min(...ys) || 1) * 0.1;
+    const x0 = Math.min(...xs) - px, x1 = Math.max(...xs) + px, y0 = Math.min(...ys) - py, y1 = Math.max(...ys) + py;
+    const X = v => L + (W - L - R) * (v - x0) / (x1 - x0), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="孩子的速度和穩定度">`;
+    const b0 = Math.max(x0, 100), b1 = Math.min(x1, 130);
+    if (b1 > b0) s += `<rect x="${X(b0)}" y="${T}" width="${X(b1) - X(b0)}" height="${H - T - B}" fill="url(#band)" stroke="var(--teal)" stroke-width="1.5"/><text class="val" x="${(X(b0) + X(b1)) / 2}" y="${T - 4}" text-anchor="middle" style="font-size:15px">文獻範圍 100–130</text>`;
+    for (const t of ticks(y0, y1, 4)) s += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 9}" y="${Y(t) + 5}" text-anchor="end">${t}</text>`;
+    for (const t of ticks(x0, x1, 8)) s += `<text x="${X(t)}" y="${H - B + 20}" text-anchor="middle">${t}</text>`;
+    s += `<line x1="${X(mx)}" x2="${X(mx)}" y1="${T}" y2="${H - B}" stroke="var(--stone)" stroke-dasharray="6 5"/><line x1="${L}" x2="${W - R}" y1="${Y(my)}" y2="${Y(my)}" stroke="var(--stone)" stroke-dasharray="6 5"/>`;
+    s += `<text x="${X(mx) + 6}" y="${H - B - 8}">速度中位數 ${fmt(mx)}</text><text x="${W - R - 6}" y="${Y(my) - 7}" text-anchor="end">穩定度中位數 ${fmt(my)}</text>`;
+    for (const p of placed) { const dot = `<circle cx="${X(p.pace)}" cy="${Y(p.steady)}" r="8" fill="var(--copper)" stroke="var(--surface-1)" stroke-width="2" data-tip="${esc(`孩子 ${p.kid}（${p.n} 局）\n每分鐘 ${fmt(p.pace, 0)} 下　穩定度 ${fmt(p.steady, 0)}\n「停」成功 ${pct(p.stop)}${pageOf(p.kid) ? "\n按一下看這個孩子" : ""}`)}"/>`;
+      s += pageOf(p.kid) ? `<a href="${pageOf(p.kid)}">${dot}</a>` : dot; }
+    s += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">每分鐘幾下</text><text x="${L - 9}" y="${T - 2}" text-anchor="end">穩定度</text>`;
+    el("c-kids").innerHTML = s + `</svg>`;
+  })();
+
+  // The same numbers as a table, sorted by whichever column is clicked.
+  const columns = [["kid", "孩子"], ["n", "局數"], ["pace", "速度（下／分）"], ["steady", "穩定度"], ["longest", "最長連跳"], ["breaks", "每局中斷"], ["ok", "事件成功率"], ["stop", "「停」成功率"], ["stars", "平均星數"]];
+  rows.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null) - (y == null) || (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
+  el("c-table").innerHTML = `<table><thead><tr>${columns.map(([k, name]) => `<th data-key="${k}"${k === sortKey ? ` data-dir="${sortDir}"` : ""}>${name}</th>`).join("")}</tr></thead><tbody>`
+    + rows.map(r => `<tr><td>${pageOf(r.kid) ? `<a class="kid" href="${pageOf(r.kid)}">${esc(r.kid)}</a>` : esc(r.kid)}</td><td>${r.n}</td><td>${fmt(r.pace)}</td><td>${fmt(r.steady)}</td><td>${r.longest}</td><td>${fmt(r.breaks, 1)}</td>`
+      + `<td>${pct(r.ok)}</td><td>${pct(r.stop)}</td><td>${fmt(r.stars, 1)}</td></tr>`).join("") + `</tbody></table>`;
+  for (const th of el("c-table").querySelectorAll("th")) th.onclick = () => { const k = th.dataset.key; sortDir = k === sortKey ? -sortDir : k === "kid" ? 1 : -1; sortKey = k; render(); };
+}
+
+// The filter row, and one tooltip for every mark.
+const present = [...new Set(DATA.runs.map(r => r.level))];
+for (const id of ["all", ...Object.keys(LEVELS).filter(k => present.includes(k))]) {
+  const b = document.createElement("button");
+  b.textContent = id === "all" ? "全部" : LEVELS[id];
+  b.setAttribute("aria-pressed", id === level);
+  b.onclick = () => { level = id; for (const o of el("filters").querySelectorAll("button")) o.setAttribute("aria-pressed", o === b); render(); };
+  el("filters").appendChild(b);
+}
+const tip = el("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.textContent = t.getAttribute("data-tip");
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14) + "px";
+  tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
+});
+el("sim").hidden = !DATA.simulated;
+el("simcount").textContent = `${new Set(DATA.runs.map(r => r.kid)).size} 個虛構的孩子、共 ${DATA.runs.length} 局，`;
+if (DATA.simulated) document.title += "（模擬資料）";
+render();
+</script>
+</body>
+</html>
