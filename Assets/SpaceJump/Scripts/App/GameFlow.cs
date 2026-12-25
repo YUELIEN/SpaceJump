@@ -97,8 +97,6 @@ namespace SpaceJump
         /// <summary>The endless trip: waves cleared in the run just ended, and whether that beat the best before.</summary>
         public int LastWaves { get; private set; }
         public bool LastRunRecord { get; private set; }
-        /// <summary>The coach: what it has learnt about the child, kept in the save.</summary>
-        public Coach Coach { get; private set; }
         /// <summary>The run just ended in numbers, and two short lines about it for the child.</summary>
         public SessionStats LastStats { get; private set; }
         public string LastPraise { get; private set; }
@@ -123,7 +121,6 @@ namespace SpaceJump
             Rules = rules;
             Audio = audio;
             Save = SaveService.Load();
-            Coach = new Coach(Save.coach) { Sets = Save.settings.adapt };
             AudioGain.Music = 0.55f * Save.settings.master_volume;
             AudioGain.Sfx = 0.9f * Save.settings.master_volume;
             Detector = new MotionDetector(motionConfig);
@@ -176,7 +173,7 @@ namespace SpaceJump
         {
             if (State != FlowState.Home) return;
             Score = new ScoreKeeper(Rules);
-            Runner = new LevelRunner(Level, Rules, Score, Environment.TickCount, Coach);
+            Runner = new LevelRunner(Level, Rules, Score, Environment.TickCount);
             Runner.Finished += OnLevelFinished;
             Runner.EventResolved += OnEventResolved;
             _rescued.Clear();
@@ -242,6 +239,13 @@ namespace SpaceJump
 
         public void GoHome(bool openPlanets = false)
         {
+            // Left before the end: the run so far still goes into the data, marked as not finished.
+            if (Runner != null && !Runner.IsFinished && Score != null && Score.JumpCount > 0)
+            {
+                SessionStats stats = Runner.Measure();
+                stats.date = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                WriteData(stats, false);
+            }
             s_startOnLoad = false;
             OpenPlanetsOnLoad = openPlanets;
             Reload();
@@ -252,6 +256,26 @@ namespace SpaceJump
         {
             if (State != FlowState.Tutorial) return;
             FinishTutorial();
+        }
+
+        /// <summary>Another child takes over: their own progress and record. The sound and the rope stay as they are set on this computer.</summary>
+        public void SwitchPlayer(string code)
+        {
+            if (State != FlowState.Home || code == SaveService.Players.current) return;
+            SettingsData here = Save.settings;
+            SaveService.Select(code);
+            SaveData theirs = SaveService.Load();
+            theirs.settings = here;
+            SaveService.Save(theirs);
+            s_levelId = LevelDefinition.Catalogue[0].Id;
+            GoHome();
+        }
+
+        void WriteData(SessionStats stats, bool finished)
+        {
+            DataLog.Write(SaveService.Players.station, SaveService.Players.current, _source is IInputStatus ? "rope" : "keyboard", finished,
+                _frozenLevelTime > 0 ? _frozenLevelTime : LevelTime, Level.endless ? Runner.WavesCleared : 0,
+                Score.EventsTotal, Score.EventsSucceeded, stats, Runner.Records, Runner.TakeOffs);
         }
 
         public void ClearSave()
@@ -533,6 +557,7 @@ namespace SpaceJump
             LastPraise = praise;
             LastNext = toTry;
             Save.sessions.Add(LastStats);
+            WriteData(LastStats, true);
             if (Save.sessions.Count > SaveData.MaxSessions) Save.sessions.RemoveRange(0, Save.sessions.Count - SaveData.MaxSessions);
             SaveService.Save(Save);
 

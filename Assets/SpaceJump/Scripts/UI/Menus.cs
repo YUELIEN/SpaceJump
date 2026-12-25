@@ -16,7 +16,7 @@ namespace SpaceJump.UI
     /// </summary>
     public sealed class Menus : MonoBehaviour
     {
-        public enum Screen { None, Planets, Placement, Costume, Collection, Settings, Report }
+        public enum Screen { None, Planets, Placement, Costume, Collection, Settings, Report, Players }
 
         public Screen Current { get; private set; }
         /// <summary>Raised when a screen opens or closes.</summary>
@@ -27,7 +27,7 @@ namespace SpaceJump.UI
         readonly Dictionary<Screen, GameObject> _panels = new Dictionary<Screen, GameObject>();
 
         // Parts that change with the save.
-        RectTransform _costumeRoot, _collectionRoot, _planetRoot, _reportRoot;
+        RectTransform _costumeRoot, _collectionRoot, _planetRoot, _reportRoot, _playersRoot;
         TextMeshProUGUI _volumeText, _inputText, _ropeText, _clearText;
         GameObject _otherRopeButton;
         bool _clearArmed;
@@ -45,6 +45,7 @@ namespace SpaceJump.UI
             menus.BuildCollection();
             menus.BuildSettings();
             menus.BuildReport();
+            menus.BuildPlayers();
             menus.Show(Screen.None);
             return menus;
         }
@@ -62,6 +63,7 @@ namespace SpaceJump.UI
                 case Screen.Collection: FillCollection(); break;
                 case Screen.Settings: RefreshSettings(); break;
                 case Screen.Report: FillReport(); break;
+                case Screen.Players: FillPlayers(); break;
             }
             Changed?.Invoke();
         }
@@ -421,13 +423,48 @@ namespace SpaceJump.UI
             UiKit.Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 60f), new Vector2(1300f, 50f));
         }
 
+        // ── Players ──────────────────────────────────────────────────────
+
+        // Whose turn it is. The children are numbers: who has which is for the grown-ups to keep.
+        void BuildPlayers()
+        {
+            Transform panel = Panel(Screen.Players, "誰要玩？");
+            _playersRoot = UiKit.Rect("Body", panel);
+            UiKit.Stretch(_playersRoot);
+        }
+
+        void FillPlayers()
+        {
+            Clear(_playersRoot);
+            PlayersData data = SaveService.Players;
+            const int perRow = 10;
+            int count = data.players.Count;
+            bool room = count < SaveService.MaxPlayers;
+            for (int i = 0; i < count + (room ? 1 : 0); i++)
+            {
+                bool add = i == count;
+                string code = add ? null : data.players[i];
+                Button b = UiKit.TextButton(add ? "Add" : code, _playersRoot, add ? "＋ 新增" : code, () =>
+                {
+                    _flow.Audio.Play(Sfx.Tick);
+                    string pick = code ?? SaveService.AddPlayer();
+                    if (pick == null || pick == SaveService.Players.current) Show(Screen.None);
+                    else _flow.SwitchPlayer(pick);
+                }, !add && code == data.current);
+                Centered((RectTransform)b.transform, new Vector2((i % perRow - (perRow - 1) * 0.5f) * 170f, 250f - i / perRow * 105f), new Vector2(150f, 88f));
+                b.GetComponentInChildren<TextMeshProUGUI>().fontSize = add ? 30f : 44f;
+            }
+            Text(_playersRoot, "每個編號有自己的進度和紀錄。遊戲不記名字，哪個編號是誰請另外記下來。", 32f, Palette.StoneDark,
+                new Vector2(0f, -420f), new Vector2(1300f, 50f), TextAlignmentOptions.Center);
+        }
+
         // ── Report ───────────────────────────────────────────────────────
 
-        // For the grown-up: the last run in numbers, what the coach makes of each of the five
-        // skills and how it has set them, and the runs so far side by side.
+        // For the grown-up: the last run in numbers, how often each of the five skills was
+        // managed, and the runs so far side by side.
         void BuildReport()
         {
-            Transform panel = Panel(Screen.Report, "練習紀錄");
+            Transform panel = Panel(Screen.Report, "練習紀錄　太空員 " + SaveService.Players.current);
             _reportRoot = UiKit.Rect("Body", panel);
             UiKit.Stretch(_reportRoot);
         }
@@ -444,19 +481,6 @@ namespace SpaceJump.UI
             Clear(_reportRoot);
             SaveData save = _flow.Save;
             List<SessionStats> runs = save.sessions;
-            Coach coach = _flow.Coach;
-
-            Button adapt = UiKit.TextButton("Adapt", _reportRoot, save.settings.adapt ? "AI 調難度：開" : "AI 調難度：關", () =>
-            {
-                save.settings.adapt = !save.settings.adapt;
-                coach.Sets = save.settings.adapt;
-                SaveService.Save(save);
-                _flow.Audio.Play(Sfx.Tick);
-                FillReport();
-            }, save.settings.adapt);
-            UiKit.Place((RectTransform)adapt.transform, new Vector2(1f, 0f), new Vector2(-50f, 50f), new Vector2(380f, 80f));
-            adapt.GetComponentInChildren<TextMeshProUGUI>().fontSize = 36f;
-
             if (runs.Count == 0)
             {
                 Text(_reportRoot, "還沒有紀錄。玩完一關，這裡就會出現。", 48f, Palette.StoneDark, Vector2.zero, new Vector2(1400f, 80f), TextAlignmentOptions.Center);
@@ -484,31 +508,39 @@ namespace SpaceJump.UI
                 Text(a, values[i], 38f, Palette.Pencil, new Vector2(110f, 140f - i * 70f), new Vector2(300f, 50f));
             }
 
-            // The five skills: the coach's estimate, and how it has set each.
+            // The five skills: how often each was managed in the last ten runs.
             RectTransform b = Card("Skills", _reportRoot, new Vector2(0f, 0f), new Vector2(620f, 620f));
             Text(b, "五種動作", 44f, Palette.Copper, new Vector2(0f, 265f), new Vector2(560f, 60f));
-            Text(b, "AI 估計在標準難度做得到的機率", 28f, Palette.StoneDark, new Vector2(0f, 215f), new Vector2(560f, 44f));
-            for (int s = 0; s < Coach.Skills; s++)
+            int counted = Mathf.Min(10, runs.Count);
+            Text(b, "最近 " + counted + " 次的成功率", 28f, Palette.StoneDark, new Vector2(0f, 215f), new Vector2(560f, 44f));
+            int weak = -1;
+            float weakRate = 1f;
+            for (int s = 0; s < Analysis.Skills; s++)
             {
                 float y = 135f - s * 84f;
-                bool known = coach.Seen((Skill)s) >= Coach.Warmup;
-                float standing = coach.Standing((Skill)s);
+                int tries = 0, wins = 0;
+                for (int i = runs.Count - counted; i < runs.Count; i++)
+                {
+                    if (runs[i].tries == null || runs[i].tries.Length <= s) continue;
+                    tries += runs[i].tries[s];
+                    wins += runs[i].wins[s];
+                }
+                float rate = tries > 0 ? (float)wins / tries : 0f;
+                if (tries >= 3 && rate < weakRate) { weak = s; weakRate = rate; }
                 Text(b, Analysis.SkillNames[s], 38f, Palette.Pencil, new Vector2(-215f, y), new Vector2(130f, 50f));
                 Image track = Shape(b, null, Palette.WithAlpha(Palette.StoneDark, 0.2f), new Vector2(-55f, y), new Vector2(190f, 26f));
-                if (known)
+                if (tries > 0)
                 {
                     Image bar = UiKit.Box("Bar", track.transform, Palette.Copper);
                     bar.rectTransform.anchorMin = new Vector2(0f, 0f);
-                    bar.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(standing), 1f);
+                    bar.rectTransform.anchorMax = new Vector2(rate, 1f);
                     bar.rectTransform.offsetMin = bar.rectTransform.offsetMax = Vector2.zero;
                 }
-                Text(b, known ? Mathf.RoundToInt(standing * 100f) + "%" : "學習中", known ? 36f : 28f, Palette.Pencil, new Vector2(120f, y), new Vector2(110f, 50f));
-                float ease = coach.EaseOf((Skill)s);
-                string set = !known ? "" : !Coach.CanBeSet((Skill)s) ? "固定" : !save.settings.adapt ? "標準" : ease > 0.15f ? "調簡單" : ease < -0.15f ? "調難" : "標準";
-                Text(b, set, 30f, ease > 0.15f || ease < -0.15f ? Palette.Copper : Palette.StoneDark, new Vector2(245f, y), new Vector2(110f, 50f));
+                Text(b, tries > 0 ? Mathf.RoundToInt(rate * 100f) + "%" : "—", 36f, Palette.Pencil, new Vector2(120f, y), new Vector2(110f, 50f));
+                Text(b, tries > 0 ? wins + " / " + tries : "", 30f, Palette.StoneDark, new Vector2(245f, y), new Vector2(120f, 50f));
             }
-            int weak = Analysis.Weakest(coach);
-            Text(b, weak < 0 ? "玩幾局之後，AI 就會開始估計" : coach.Standing((Skill)weak) >= 0.7f ? "五種都做得不錯" : "最需要練：" + Analysis.SkillNames[weak], 32f, Palette.StoneDark, new Vector2(0f, -270f), new Vector2(560f, 50f));
+            Text(b, weak < 0 ? "再玩幾次就看得出來" : weakRate >= 0.7f ? "五種都做得不錯" : "最需要練：" + Analysis.SkillNames[weak], 32f, Palette.StoneDark,
+                new Vector2(0f, -270f), new Vector2(560f, 50f));
 
             // The runs so far, the newest on the right.
             RectTransform c = Card("History", _reportRoot, new Vector2(630f, 0f), new Vector2(580f, 620f));
@@ -594,6 +626,17 @@ namespace SpaceJump.UI
             Centered((RectTransform)clear.transform, new Vector2(170f, RowY(3)), new Vector2(510f, 80f));
             _clearText = clear.GetComponentInChildren<TextMeshProUGUI>();
             _clearText.fontSize = 36f;
+
+            // Every run is written into tables in this folder, to be copied off and studied.
+            Row(panel, 4, "資料");
+            Button data = UiKit.TextButton("Data", panel, "打開資料夾", () =>
+            {
+                System.IO.Directory.CreateDirectory(DataLog.Folder);
+                Application.OpenURL("file:///" + DataLog.Folder.Replace('\\', '/'));
+                Tick();
+            }, false);
+            Centered((RectTransform)data.transform, new Vector2(170f, RowY(4)), new Vector2(510f, 80f));
+            data.GetComponentInChildren<TextMeshProUGUI>().fontSize = 36f;
         }
 
         static float RowY(int row) { return 170f - row * 130f; }

@@ -201,6 +201,11 @@ namespace SpaceJump.UI
             _inputLabel = input.GetComponentInChildren<TextMeshProUGUI>();
             _inputLabel.fontSize = 32f;
 
+            // Whose turn it is: each child has a number, with their own progress and record.
+            Button who = UiKit.TextButton("Who", _home.transform, "太空員 " + SaveService.Players.current, () => _menus.Show(Menus.Screen.Players), false);
+            UiKit.Place((RectTransform)who.transform, new Vector2(0f, 1f), new Vector2(50f, -40f), new Vector2(300f, 80f));
+            who.GetComponentInChildren<TextMeshProUGUI>().fontSize = 38f;
+
             Button quit = UiKit.TextButton("Quit", _home.transform, "離開", Application.Quit, false);
             UiKit.Place((RectTransform)quit.transform, new Vector2(0f, 0f), new Vector2(50f, 50f), new Vector2(170f, 70f));
             quit.GetComponentInChildren<TextMeshProUGUI>().fontSize = 34f;
@@ -436,7 +441,7 @@ namespace SpaceJump.UI
             _resultAlien = UiKit.Rect("Alien", card.transform);
             UiKit.Place(_resultAlien, new Vector2(0.5f, 1f), new Vector2(0f, -640f), new Vector2(940f, 130f));
 
-            // What the coach saw in the run: one thing that went well, one thing to try next time.
+            // From the numbers of the run: one thing that went well, one thing to try next time.
             _resultPraise = UiKit.Label("Praise", card.transform, "", 42f, Palette.Copper);
             UiKit.Place(_resultPraise.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -780f), new Vector2(940f, 56f));
             _resultNext = UiKit.Label("Next", card.transform, "", 36f, Palette.StoneDark);

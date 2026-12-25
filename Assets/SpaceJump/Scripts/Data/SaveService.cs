@@ -21,8 +21,6 @@ namespace SpaceJump.Data
         public bool use_keyboard;
         /// <summary>The rope this PC plays with ("ROPE_1A2B"): the first one it connected to. Empty: take the nearest.</summary>
         public string rope_name = "";
-        /// <summary>The coach sets each event as easy or as hard as suits the child. Off: everything as the rules say.</summary>
-        public bool adapt = true;
     }
 
     [Serializable]
@@ -54,8 +52,6 @@ namespace SpaceJump.Data
         public SettingsData settings = new SettingsData();
         public List<LevelProgress> level_progress = new List<LevelProgress>();
         public CollectionData collection = new CollectionData();
-        /// <summary>What the coach has learnt about the child who plays here.</summary>
-        public SpaceJump.Game.CoachModel coach = new SpaceJump.Game.CoachModel();
         /// <summary>Every run played to its end, in numbers, oldest first. The last MaxSessions are kept.</summary>
         public List<SpaceJump.Game.SessionStats> sessions = new List<SpaceJump.Game.SessionStats>();
         public const int MaxSessions = 200;
@@ -78,10 +74,80 @@ namespace SpaceJump.Data
         }
     }
 
-    /// <summary>One local JSON file. Nothing leaves the computer.</summary>
+    /// <summary>Who plays on this computer. The children are numbers ("01", "02"): no names are kept.</summary>
+    [Serializable]
+    public sealed class PlayersData
+    {
+        /// <summary>A few random letters that tell this computer's data from another's. Not its name.</summary>
+        public string station = "";
+        public string current = "01";
+        public List<string> players = new List<string> { "01" };
+    }
+
+    /// <summary>A local JSON file for each child's number. Nothing leaves the computer.</summary>
     public static class SaveService
     {
-        static string FilePath => Path.Combine(Application.persistentDataPath, "save.json");
+        public const int MaxPlayers = 60;
+        static PlayersData s_players;
+
+        static string PlayersPath => Path.Combine(Application.persistentDataPath, "players.json");
+        // The first number keeps the file there was before there were numbers.
+        static string FilePath => Path.Combine(Application.persistentDataPath, Players.current == "01" ? "save.json" : "save_" + Players.current + ".json");
+
+        public static PlayersData Players
+        {
+            get
+            {
+                if (s_players != null) return s_players;
+                try
+                {
+                    if (File.Exists(PlayersPath)) s_players = JsonUtility.FromJson<PlayersData>(File.ReadAllText(PlayersPath));
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("Could not read " + PlayersPath + ": " + e.Message);
+                }
+                if (s_players == null) s_players = new PlayersData();
+                if (s_players.players == null || s_players.players.Count == 0) s_players.players = new List<string> { "01" };
+                if (!s_players.players.Contains(s_players.current)) s_players.current = s_players.players[0];
+                if (string.IsNullOrEmpty(s_players.station))
+                {
+                    s_players.station = Guid.NewGuid().ToString("N").Substring(0, 6);
+                    SavePlayers();
+                }
+                return s_players;
+            }
+        }
+
+        static void SavePlayers()
+        {
+            try { File.WriteAllText(PlayersPath, JsonUtility.ToJson(s_players, true)); }
+            catch (Exception e) { Debug.LogWarning("Could not write " + PlayersPath + ": " + e.Message); }
+        }
+
+        /// <summary>The next number not taken yet, added to the list; null when the list is full.</summary>
+        public static string AddPlayer()
+        {
+            PlayersData p = Players;
+            if (p.players.Count >= MaxPlayers) return null;
+            for (int n = 1; n <= 99; n++)
+            {
+                string code = n.ToString("00");
+                if (p.players.Contains(code)) continue;
+                p.players.Add(code);
+                SavePlayers();
+                return code;
+            }
+            return null;
+        }
+
+        /// <summary>From now on Load and Save are this child's.</summary>
+        public static void Select(string code)
+        {
+            if (!Players.players.Contains(code)) return;
+            Players.current = code;
+            SavePlayers();
+        }
 
         public static SaveData Load()
         {
